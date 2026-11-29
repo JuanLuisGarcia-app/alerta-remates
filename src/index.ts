@@ -219,7 +219,7 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
       // procesar a mano un boletín de El Peruano (o cualquier PDF de avisos)
       const { url: pdfUrl } = await req.json<{ url: string }>();
       const ctx = crearCtx(env);
-      const avisos = avisosDeRemate((await textoPdf(await ctx.fetchBytes(pdfUrl))).join('\n'));
+      const avisos = avisosDeRemate((await textoPdf(await ctx.fetchBytes(pdfUrl), ctx.ai)).join('\n'));
       let guardados = 0;
       for (const a of avisos) {
         const { bienes } = await extraerBienes(a.texto, ctx.ai);

@@ -20,7 +20,7 @@ export const elPeruano: Recolector = {
   async recolectar(ctx: Ctx) {
     const url = await urlBoletinDelDia(ctx);
     if (!url) throw new Error('no se encontró el boletín del día: revisar las portadas configuradas');
-    const paginas = await textoPdf(await ctx.fetchBytes(url));
+    const paginas = await textoPdf(await ctx.fetchBytes(url), ctx.ai);
     const avisos = avisosDeRemate(paginas.join('\n'));
     ctx.log(`el_peruano: ${avisos.length} avisos de remate en ${url}`);
     const out: RemateNuevo[] = [];

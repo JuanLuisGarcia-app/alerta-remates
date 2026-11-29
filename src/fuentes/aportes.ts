@@ -54,7 +54,7 @@ export async function procesarAporte(aporte: {
     try { partes.push(textoDe(doc(await ctx.fetchText(aporte.url)))); } catch { /* el enlace puede pedir sesión */ }
   }
   if (aporte.archivo) {
-    if (aporte.archivo.tipo === 'application/pdf') partes.push((await textoPdf(aporte.archivo.bytes)).join('\n'));
+    if (aporte.archivo.tipo === 'application/pdf') partes.push((await textoPdf(aporte.archivo.bytes, ctx.ai)).join('\n'));
     else if (aporte.archivo.tipo.startsWith('image/') && ctx.ai) partes.push(await leerImagen(aporte.archivo.bytes, ctx.ai));
   }
   if (!partes.join('').trim()) return [];

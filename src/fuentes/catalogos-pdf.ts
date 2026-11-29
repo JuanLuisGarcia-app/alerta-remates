@@ -24,7 +24,7 @@ export function recolectorCatalogos(opts: {
       for (const cat of opts.catalogos) {
         let paginas: string[];
         try {
-          paginas = await textoPdf(await ctx.fetchBytes(cat.url));
+          paginas = await textoPdf(await ctx.fetchBytes(cat.url), ctx.ai);
         } catch (e) {
           ctx.log(`${opts.id}: no se pudo leer ${cat.url}: ${(e as Error).message}`);
           continue;

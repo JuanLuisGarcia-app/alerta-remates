@@ -3,7 +3,7 @@
 App de suscripción que junta los remates y subastas del Perú en un solo lugar y avisa a cada usuario cuando aparece uno que coincide con lo que busca.
 
 - **Supabase:** base de datos Postgres (remates, usuarios, alertas), inicio de sesión con enlace al correo y almacenamiento de las fotos y PDF de aportes.
-- **Cloudflare:** Worker con la API y los robots (2 veces al día), Workers AI para leer avisos, y la web.
+- **Cloudflare:** Worker con la API y los robots (2 veces al día), Workers AI para leer los PDF y los avisos, y la web.
 - **GitHub:** este repositorio.
 - **Web instalable (PWA):** se abre en el navegador y se instala en Android y iPhone desde "Agregar a pantalla de inicio".
 - **Panel de administración:** `/admin.html`.
