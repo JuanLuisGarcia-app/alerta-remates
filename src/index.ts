@@ -169,9 +169,8 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
       let key: string | null = null;
       if (archivo && typeof archivo !== 'string' && archivo.size) {
         if (archivo.size > 8_000_000) return error('El archivo pesa más de 8 MB');
-        if (!env.ARCHIVOS) return error('La subida de archivos no está activada', 501);
-        key = `aportes/${id}/${archivo.name.replace(/[^\w.-]/g, '_')}`;
-        await env.ARCHIVOS.put(key, archivo.stream(), { httpMetadata: { contentType: archivo.type } });
+        key = `${id}/${archivo.name.replace(/[^\w.-]/g, '_')}`;
+        ok(await sb.storage.from('aportes').upload(key, await archivo.arrayBuffer(), { contentType: archivo.type }));
       }
       ok(await sb.from('aportes').insert({
         id, usuario_id: u.id, origen: String(form.get('origen') ?? 'otro'),
@@ -261,9 +260,9 @@ async function procesarAporteGuardado(env: Env, sb: SupabaseClient, id: string) 
   const a = ok(await sb.from('aportes').select('*').eq('id', id).maybeSingle()) as { id: string; texto: string | null; url: string | null; origen: string | null; archivo_key: string | null } | null;
   if (!a) return { error: 'no existe' };
   let archivo: { bytes: Uint8Array; tipo: string } | null = null;
-  if (a.archivo_key && env.ARCHIVOS) {
-    const obj = await env.ARCHIVOS.get(a.archivo_key);
-    if (obj) archivo = { bytes: new Uint8Array(await obj.arrayBuffer()), tipo: obj.httpMetadata?.contentType ?? '' };
+  if (a.archivo_key) {
+    const { data } = await sb.storage.from('aportes').download(a.archivo_key);
+    if (data) archivo = { bytes: new Uint8Array(await data.arrayBuffer()), tipo: data.type ?? '' };
   }
   const items = await procesarAporte({ ...a, archivo }, crearCtx(env));
   const ids: string[] = [];

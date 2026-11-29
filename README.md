@@ -2,8 +2,8 @@
 
 App de suscripción que junta los remates y subastas del Perú en un solo lugar y avisa a cada usuario cuando aparece uno que coincide con lo que busca.
 
-- **Supabase:** base de datos Postgres (remates, usuarios, alertas) e inicio de sesión con enlace al correo.
-- **Cloudflare:** Worker con la API y los robots (2 veces al día), R2 para fotos y PDF de aportes, Workers AI para leer avisos, y la web.
+- **Supabase:** base de datos Postgres (remates, usuarios, alertas), inicio de sesión con enlace al correo y almacenamiento de las fotos y PDF de aportes.
+- **Cloudflare:** Worker con la API y los robots (2 veces al día), Workers AI para leer avisos, y la web.
 - **GitHub:** este repositorio.
 - **Web instalable (PWA):** se abre en el navegador y se instala en Android y iPhone desde "Agregar a pantalla de inicio".
 - **Panel de administración:** `/admin.html`.
@@ -45,7 +45,6 @@ Requisitos: Node 20+, un proyecto de Supabase y una cuenta de Cloudflare con **W
 ```bash
 npm install
 npx wrangler login
-npx wrangler r2 bucket create alerta-remates-archivos
 # en wrangler.jsonc: APP_URL, SUPABASE_URL y SUPABASE_ANON_KEY (la clave anon es pública)
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY   # secreta: solo el Worker
 npx wrangler secret put ADMIN_TOKEN                 # clave larga para /admin.html

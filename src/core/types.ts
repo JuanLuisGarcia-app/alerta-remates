@@ -82,7 +82,6 @@ export interface Env {
   SUPABASE_ANON_KEY: string;          // pública: la usa la web para iniciar sesión
   SUPABASE_SERVICE_ROLE_KEY: string;  // secreta: solo el Worker
   AI?: AiLike;
-  ARCHIVOS?: R2Bucket;
   ASSETS?: Fetcher;
   ADMIN_TOKEN?: string;
   EMAIL_FROM?: string;

@@ -225,3 +225,8 @@ insert into public.fuentes (id, nombre, nivel, url) values
  ('el_peruano',     'El Peruano – Boletín Oficial (remates)','medio',   'https://busquedas.elperuano.pe'),
  ('aportes',        'Aportes: Facebook, diarios locales, municipios','dificil', null)
 on conflict (id) do nothing;
+
+-- ---------- almacenamiento privado para fotos y PDF de aportes ----------
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('aportes', 'aportes', false, 8388608)
+on conflict (id) do nothing;
