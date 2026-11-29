@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Administración – Alerta Remates</title>
+  <link rel="stylesheet" href="/estilos.css">
+</head>
+<body>
+  <header class="barra"><span class="marca">Alerta Remates · Administración</span></header>
+  <main>
+    <div class="caja form" id="acceso">
+      <label>Clave de administración <input type="password" id="clave" autocomplete="off"></label>
+      <button id="entrar">Entrar</button>
+    </div>
+    <div id="panel" class="oculto">
+      <h2>Correr recolectores</h2>
+      <p class="sub">Normalmente corren solos a las 6 a. m. y 6 p. m. Aquí puedes forzar una corrida.</p>
+      <div class="fila" style="max-width:560px">
+        <select id="fuente">
+          <option value="">Todas las fuentes</option>
+          <option value="remaju">REMAJU</option><option value="sunat_tributos">SUNAT tributos</option>
+          <option value="sunat_aduanas">SUNAT Aduanas</option><option value="pronabi">PRONABI</option>
+          <option value="sbn">SBN</option><option value="indecopi">Indecopi</option><option value="sat_lima">SAT Lima</option>
+          <option value="bbva">BBVA</option><option value="bancos_otros">Otros bancos</option>
+          <option value="el_peruano">El Peruano</option><option value="aportes">Páginas vigiladas</option>
+        </select>
+        <button id="correr">Correr ahora</button>
+      </div>
+      <pre id="salida" class="caja" style="white-space:pre-wrap;max-height:300px;overflow:auto;margin-top:10px"></pre>
+
+      <h2>Procesar un boletín o PDF a mano</h2>
+      <div class="fila" style="max-width:760px"><input id="boletin" type="url" placeholder="https://busquedas.elperuano.pe/…/BO20261129.pdf"><button id="procesar">Procesar</button></div>
+
+      <h2>Por revisar</h2>
+      <p class="sub">Fichas leídas por IA de avisos y aportes. No se avisan a nadie hasta que las apruebes.</p>
+      <div id="pendientes"></div>
+
+      <h2>Agregar fuente</h2>
+      <form id="config" class="form">
+        <div class="fila">
+          <label>Clase <select name="clase"><option value="catalogo_pdf">Catálogo PDF (banco o caja)</option><option value="pagina_vigilada">Página web vigilada (municipio, SAT provincial)</option></select></label>
+          <label>Entidad <input name="entidad" required placeholder="Caja Piura, SAT Piura…"></label>
+        </div>
+        <label>Dirección (URL) <input name="url" type="url" required></label>
+        <label>Tipo de bien (opcional, si todo el catálogo es de un tipo) <input name="tipo_bien" placeholder="casa, terreno, local…"></label>
+        <button>Guardar fuente</button>
+      </form>
+      <div id="configs"></div>
+
+      <h2>Activar plan Pro</h2>
+      <form id="plan" class="form">
+        <div class="fila"><label>Correo del usuario <input name="email" type="email" required></label>
+          <label>Meses <input name="meses" type="number" min="1" value="1"></label></div>
+        <div class="fila"><button name="plan" value="pro">Activar Pro</button><button name="plan" value="gratis" class="sec">Pasar a gratis</button></div>
+      </form>
+    </div>
+  </main>
+  <script type="module">
+    const $ = (s) => document.querySelector(s);
+    let clave = sessionStorage.getItem('ar_admin') || '';
+    const api = async (ruta, opts = {}) => {
+      const r = await fetch(ruta, { ...opts, headers: { 'X-Admin-Token': clave, 'Content-Type': 'application/json' }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || r.status);
+      return d;
+    };
+    const el = (tag, txt, attrs = {}) => { const e = document.createElement(tag); if (txt != null) e.textContent = txt; Object.assign(e, attrs); return e; };
+
+    async function cargar() {
+      const { remates, aportes } = await api('/api/admin/pendientes');
+      const cont = $('#pendientes'); cont.replaceChildren();
+      if (!remates.length && !aportes.length) cont.append(el('p', 'Nada pendiente.', { className: 'sub' }));
+      for (const r of remates) {
+        const caja = el('div', null, { className: 'caja' }); caja.style.margin = '8px 0';
+        caja.append(el('div', r.titulo, { className: 'titulo' }),
+          el('div', `${r.fuente_id} · ${r.tipo_bien} · ${r.distrito || ''} ${r.departamento || ''} · ${r.moneda} ${r.precio_base ?? '?'} · ${r.fecha_remate || 'sin fecha'}`, { className: 'meta' }));
+        const det = el('details'); det.append(el('summary', 'Texto original'), el('pre', r.texto_original || '', { style: 'white-space:pre-wrap' }));
+        const ok = el('button', 'Aprobar'); ok.onclick = async () => { await api(`/api/admin/remates/${r.id}/aprobar`, { method: 'POST' }); cargar(); };
+        const no = el('button', 'Rechazar', { className: 'peligro' }); no.onclick = async () => { await api(`/api/admin/remates/${r.id}/rechazar`, { method: 'POST' }); cargar(); };
+        const ed = el('button', 'Corregir', { className: 'sec' }); ed.onclick = async () => {
+          const precio = prompt('Precio base', r.precio_base ?? ''); if (precio === null) return;
+          const dep = prompt('Departamento', r.departamento ?? ''); if (dep === null) return;
+          await api(`/api/admin/remates/${r.id}/editar`, { method: 'POST', body: { precio_base: precio ? Number(precio) : null, departamento: dep.toUpperCase() } }); cargar();
+        };
+        const fila = el('div', null, { className: 'chips' }); fila.append(ok, ed, no);
+        if (r.url_fuente) fila.append(el('a', 'Fuente ↗', { href: r.url_fuente, target: '_blank' }));
+        caja.append(det, fila); cont.append(caja);
+      }
+      for (const a of aportes) {
+        const caja = el('div', null, { className: 'caja' }); caja.style.margin = '8px 0';
+        caja.append(el('div', `Aporte (${a.origen}) · ${a.creado_en}`, { className: 'titulo' }), el('div', (a.texto || a.url || 'archivo adjunto').slice(0, 300), { className: 'meta' }));
+        const b = el('button', 'Leer con IA'); b.onclick = async () => { b.disabled = true; await api(`/api/admin/aportes/${a.id}/procesar`, { method: 'POST' }); cargar(); };
+        caja.append(b); cont.append(caja);
+      }
+      const cfg = await api('/api/admin/config');
+      $('#configs').replaceChildren(...cfg.map((c) => el('div', `${c.clase} · ${c.entidad} · ${c.url}`, { className: 'meta' })));
+    }
+
+    async function entrar() {
+      try { await api('/api/admin/pendientes'); sessionStorage.setItem('ar_admin', clave); $('#acceso').classList.add('oculto'); $('#panel').classList.remove('oculto'); cargar(); }
+      catch { alert('Clave incorrecta'); }
+    }
+    $('#entrar').onclick = () => { clave = $('#clave').value; entrar(); };
+    if (clave) entrar();
+    $('#correr').onclick = async () => {
+      $('#salida').textContent = 'Corriendo… (puede tardar unos minutos)';
+      try { const r = await api(`/api/admin/correr${$('#fuente').value ? `?fuente=${$('#fuente').value}` : ''}`, { method: 'POST' });
+        $('#salida').textContent = r.resumen.map((x) => `${x.fuente}: ${x.encontrados} encontrados, ${x.nuevos} nuevos, ${x.rebajas} rebajas${x.error ? ` – ERROR: ${x.error}` : ''}`).join('\n') + `\n\nAvisos enviados: ${r.avisos}\n\n` + r.log.join('\n');
+        cargar();
+      } catch (e) { $('#salida').textContent = 'Error: ' + e.message; }
+    };
+    $('#procesar').onclick = async () => {
+      try { const r = await api('/api/admin/boletin', { method: 'POST', body: { url: $('#boletin').value } }); alert(`${r.avisos} avisos, ${r.guardados} fichas guardadas`); cargar(); }
+      catch (e) { alert(e.message); }
+    };
+    $('#config').onsubmit = async (e) => { e.preventDefault(); await api('/api/admin/config', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); e.target.reset(); cargar(); };
+    $('#plan').onsubmit = async (e) => {
+      e.preventDefault(); const fd = new FormData(e.target);
+      const r = await api('/api/admin/plan', { method: 'POST', body: { email: fd.get('email'), meses: Number(fd.get('meses')), plan: e.submitter.value } });
+      alert(r.plan_vence ? `Pro hasta ${r.plan_vence.slice(0, 10)}` : 'Pasado a gratis');
+    };
+  </script>
+</body>
+</html>

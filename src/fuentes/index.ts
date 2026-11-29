@@ -1,0 +1,73 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { ok } from '../core/db';
+import { guardarRemate, vencerPasados } from '../core/store';
+import type { Ctx, Recolector, TipoBien } from '../core/types';
+import { paginasVigiladas } from './aportes';
+import { bancosOtros, bbva } from './catalogos-pdf';
+import { elPeruano } from './el-peruano';
+import { indecopi, pronabi, sbn } from './gobpe';
+import { remaju } from './remaju';
+import { satLima } from './sat-lima';
+import { sunatAduanas } from './sunat-aduanas';
+import { sunatTributos } from './sunat-tributos';
+
+export const FIJOS: Recolector[] = [remaju, sunatTributos, sunatAduanas, pronabi, sbn, indecopi, satLima, bbva, elPeruano];
+
+export interface ResumenCorrida {
+  fuente: string;
+  encontrados: number;
+  nuevos: string[];
+  rebajas: string[];
+  error?: string;
+}
+
+/** Arma la lista completa: fijos + los configurados desde el panel. */
+export async function recolectores(sb: SupabaseClient): Promise<{ lista: Recolector[]; guardarHuellas: () => Promise<void> }> {
+  const config = ok(await sb.from('fuentes_config').select('*').eq('activa', true)) as {
+    id: string; clase: string; entidad: string; url: string; tipo_bien: string | null; huella: string | null;
+  }[];
+  const catalogos = config.filter((r) => r.clase === 'catalogo_pdf')
+    .map((r) => ({ url: r.url, entidad: r.entidad, tipo: (r.tipo_bien ?? undefined) as TipoBien | undefined }));
+  const paginas = config.filter((r) => r.clase === 'pagina_vigilada');
+  const vigiladas = paginasVigiladas(paginas.map((p) => ({ url: p.url, entidad: p.entidad, huella: p.huella })));
+  return {
+    lista: [...FIJOS, ...bancosOtros(catalogos), vigiladas],
+    guardarHuellas: async () => {
+      for (const p of paginas) {
+        const h = vigiladas.huellas.get(p.url);
+        if (h && h !== p.huella) ok(await sb.from('fuentes_config').update({ huella: h }).eq('id', p.id));
+      }
+    },
+  };
+}
+
+/** Corre los recolectores, guarda lo encontrado y anota el estado de cada fuente. */
+export async function correr(sb: SupabaseClient, ctx: Ctx, lista: Recolector[]): Promise<ResumenCorrida[]> {
+  const activas = new Set((ok(await sb.from('fuentes').select('id').eq('activa', true)) as { id: string }[]).map((r) => r.id));
+  const resumen: ResumenCorrida[] = [];
+  for (const rec of lista) {
+    if (!activas.has(rec.id)) continue;
+    const r: ResumenCorrida = { fuente: rec.id, encontrados: 0, nuevos: [], rebajas: [] };
+    try {
+      const items = await rec.recolectar(ctx);
+      r.encontrados = items.length;
+      for (const it of items) {
+        if (!it.titulo || !it.clave_externa) continue;
+        const g = await guardarRemate(sb, it);
+        if (g.cambio === 'nuevo') r.nuevos.push(g.id);
+        if (g.cambio === 'rebaja') r.rebajas.push(g.id);
+      }
+    } catch (e) {
+      r.error = (e as Error).message.slice(0, 300);
+      ctx.log(`${rec.id}: ERROR ${r.error}`);
+    }
+    ok(await sb.from('fuentes').update({
+      ultima_corrida: new Date().toISOString(),
+      ultimo_estado: r.error ? `error: ${r.error}` : 'ok',
+      ultimos_nuevos: r.nuevos.length,
+    }).eq('id', rec.id));
+    resumen.push(r);
+  }
+  await vencerPasados(sb, ctx.hoy);
+  return resumen;
+}

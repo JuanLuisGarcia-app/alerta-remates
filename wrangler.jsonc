@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "alerta-remates",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "./web", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "r2_buckets": [
+    { "binding": "ARCHIVOS", "bucket_name": "alerta-remates-archivos" }
+  ],
+  "ai": { "binding": "AI" },
+  "triggers": {
+    // 11:00 UTC = 6 a. m. Lima (recolección diaria); 23:00 UTC = 6 p. m. Lima (segunda pasada)
+    // lunes 13:00 UTC = 8 a. m. Lima (resumen semanal del plan gratis)
+    "crons": ["0 11 * * *", "0 23 * * *", "0 13 * * 1"]
+  },
+  "limits": { "cpu_ms": 300000 },
+  "vars": {
+    "APP_URL": "https://alerta-remates.TU-SUBDOMINIO.workers.dev",
+    "SUPABASE_URL": "https://TU-PROYECTO.supabase.co",
+    "SUPABASE_ANON_KEY": "CLAVE_PUBLICA_ANON"
+  }
+  // Secretos (no van aquí): SUPABASE_SERVICE_ROLE_KEY, ADMIN_TOKEN, RESEND_API_KEY, EMAIL_FROM, CONTACTO
+}

@@ -1,0 +1,321 @@
+import { avisarInmediatos, enviarCorreo, htmlResumen } from './alertas/correo';
+import { cruzar, marcarResumenEnviado, pendientesResumen } from './alertas/motor';
+import { costoParticipacion } from './core/dinero';
+import { ok, supabaseServicio } from './core/db';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { idEstable, sinTildes } from './core/normalize';
+import { guardarRemate } from './core/store';
+import type { Ctx, Env } from './core/types';
+import { procesarAporte } from './fuentes/aportes';
+import { avisosDeRemate } from './fuentes/el-peruano';
+import { extraerBienes } from './core/extraer';
+import { textoPdf } from './core/pdf';
+import { correr, recolectores } from './fuentes/index';
+
+const LIMITE_FILTROS = { gratis: 1, pro: 15 } as const;
+
+export function crearCtx(env: Env, log: string[] = []): Ctx {
+  const ua = `AlertaRemates/1.0${env.CONTACTO ? ` (+${env.CONTACTO})` : ''}`;
+  const conTiempo = async (url: string, init?: RequestInit) => {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 25000);
+    try {
+      const r = await fetch(url, { ...init, signal: ctrl.signal, headers: { 'User-Agent': ua, 'Accept-Language': 'es-PE,es', ...(init?.headers ?? {}) } });
+      if (!r.ok) throw new Error(`HTTP ${r.status} en ${url}`);
+      return r;
+    } finally { clearTimeout(t); }
+  };
+  return {
+    fetchText: async (url, init) => (await conTiempo(url, init)).text(),
+    fetchBytes: async (url) => new Uint8Array(await (await conTiempo(url)).arrayBuffer()),
+    ai: env.AI,
+    hoy: new Date(),
+    log: (m) => { log.push(m); console.log(m); },
+  };
+}
+
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+});
+const error = (msg: string, status = 400) => json({ error: msg }, status);
+
+interface Usuario { id: string; email: string; nombre: string | null; plan: 'gratis' | 'pro'; plan_vence: string | null }
+
+/** Valida el token de sesión de Supabase y devuelve el perfil (lo crea si falta). */
+async function usuarioDe(req: Request, sb: SupabaseClient): Promise<Usuario | null> {
+  const jwt = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
+  if (!jwt) return null;
+  const { data, error: e } = await sb.auth.getUser(jwt);
+  if (e || !data.user) return null;
+  let perfil = ok(await sb.from('perfiles').select('*').eq('id', data.user.id).maybeSingle()) as Usuario | null;
+  if (!perfil) {
+    perfil = ok(await sb.from('perfiles').upsert({ id: data.user.id, email: data.user.email ?? '' }).select('*').single()) as Usuario;
+  }
+  return perfil;
+}
+
+const esAdmin = (req: Request, env: Env) =>
+  Boolean(env.ADMIN_TOKEN) && req.headers.get('X-Admin-Token') === env.ADMIN_TOKEN;
+
+const planVigente = (u: { plan: string; plan_vence: string | null }) =>
+  u.plan === 'pro' && (!u.plan_vence || u.plan_vence > new Date().toISOString()) ? 'pro' : 'gratis';
+
+const aLista = (v: unknown): string[] => Array.isArray(v) ? v.map(String).filter(Boolean)
+  : typeof v === 'string' && v ? v.split(',').map((s) => s.trim()).filter(Boolean) : [];
+
+const COLUMNAS_LISTA = 'id, fuente_id, titulo, tipo_bien, categoria, departamento, provincia, distrito, precio_base, precio_tasacion, moneda, convocatoria, fecha_remate, fecha_limite_inscripcion, modalidad, entidad, area_m2, confianza, creado_en';
+
+async function buscar(sb: SupabaseClient, p: URLSearchParams) {
+  let q = sb.from('remates').select(COLUMNAS_LISTA, { count: 'exact' }).eq('estado', 'vigente').eq('revisado', true);
+  const multi = (campo: string, valores: string[]) => { if (valores.length) q = q.in(campo, valores); };
+  multi('tipo_bien', aLista(p.get('tipo')));
+  multi('departamento', aLista(p.get('departamento')).map((d) => sinTildes(d).toUpperCase()));
+  multi('fuente_id', aLista(p.get('fuente')));
+  multi('categoria', aLista(p.get('categoria')));
+  if (p.get('precio_max')) q = q.lte('precio_base', Number(p.get('precio_max')));
+  if (p.get('precio_min')) q = q.gte('precio_base', Number(p.get('precio_min')));
+  const texto = (p.get('q') ?? '').replace(/[%,()*]/g, ' ').trim();
+  if (texto) q = q.or(['titulo', 'direccion', 'distrito', 'provincia'].map((c) => `${c}.ilike.%${texto}%`).join(','));
+  const orden = p.get('orden') ?? 'nuevo';
+  q = orden === 'precio' ? q.order('precio_base', { ascending: true, nullsFirst: false })
+    : orden === 'fecha' ? q.order('fecha_remate', { ascending: true, nullsFirst: false })
+    : q.order('creado_en', { ascending: false });
+  const pagina = Math.max(0, Number(p.get('pagina') ?? 0) || 0);
+  const { data, count, error: e } = await q.range(pagina * 30, pagina * 30 + 29);
+  if (e) throw new Error(e.message);
+  return { total: count ?? 0, pagina, resultados: data };
+}
+
+async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Response> {
+  const url = new URL(req.url);
+  const ruta = url.pathname.replace(/\/+$/, '');
+  const m = req.method;
+
+  // configuración pública para que la web inicie sesión con Supabase
+  if (m === 'GET' && ruta === '/api/config') {
+    return json({ supabaseUrl: env.SUPABASE_URL, supabaseAnonKey: env.SUPABASE_ANON_KEY, appUrl: env.APP_URL ?? url.origin });
+  }
+
+  const sb = supabaseServicio(env);
+
+  // ---------- públicas ----------
+  if (m === 'GET' && ruta === '/api/remates') return json(await buscar(sb, url.searchParams));
+
+  const det = ruta.match(/^\/api\/remates\/([\w-]+)$/);
+  if (m === 'GET' && det) {
+    const r = ok(await sb.from('remates').select('*').eq('id', det[1]).neq('estado', 'retirado').eq('revisado', true).maybeSingle()) as Record<string, unknown> | null;
+    if (!r) return error('No existe', 404);
+    const historial = ok(await sb.from('remate_historial').select('fecha, convocatoria, precio_base').eq('remate_id', det[1]).order('fecha'));
+    const u = await usuarioDe(req, sb);
+    const pro = u ? planVigente(u) === 'pro' : false;
+    const costo = r.precio_base ? costoParticipacion({
+      fuente: String(r.fuente_id), precio_base: Number(r.precio_base), precio_tasacion: r.precio_tasacion == null ? null : Number(r.precio_tasacion),
+      categoria: r.categoria as 'inmueble' | 'mueble',
+    }) : null;
+    delete r.texto_original;
+    return json({
+      remate: r, historial, costo,
+      riesgo: pro ? fichaRiesgo(r) : { bloqueado: true, mensaje: 'La ficha de riesgo es parte del plan Pro.' },
+    });
+  }
+
+  if (m === 'GET' && ruta === '/api/fuentes') {
+    const filas = ok(await sb.from('cobertura').select('*')) as { nivel: string; nombre: string }[];
+    const orden = { facil: 1, medio: 2, dificil: 3 } as Record<string, number>;
+    return json(filas.sort((a, b) => orden[a.nivel] - orden[b.nivel] || a.nombre.localeCompare(b.nombre)));
+  }
+
+  if (m === 'POST' && ruta === '/api/calculadora') {
+    const b = await req.json<Record<string, unknown>>();
+    if (!b.precio_base) return error('Falta precio_base');
+    return json(costoParticipacion({
+      fuente: String(b.fuente ?? 'remaju'), precio_base: Number(b.precio_base), precio_tasacion: b.precio_tasacion ? Number(b.precio_tasacion) : null,
+      oferta: b.oferta ? Number(b.oferta) : undefined, categoria: b.categoria === 'mueble' ? 'mueble' : 'inmueble',
+    }));
+  }
+
+  // ---------- con sesión ----------
+  if (ruta.startsWith('/api/yo') || ruta.startsWith('/api/filtros') || ruta === '/api/aportes') {
+    const u = await usuarioDe(req, sb);
+    if (!u) return error('Inicia sesión', 401);
+    const plan = planVigente(u);
+
+    if (m === 'GET' && ruta === '/api/yo') {
+      const filtros = ok(await sb.from('filtros').select('*').eq('usuario_id', u.id).order('creado_en'));
+      return json({ email: u.email, nombre: u.nombre, plan, plan_vence: u.plan_vence, limite_filtros: LIMITE_FILTROS[plan], filtros });
+    }
+    if (m === 'POST' && ruta === '/api/filtros') {
+      const { count } = await sb.from('filtros').select('id', { count: 'exact', head: true }).eq('usuario_id', u.id).eq('activo', true);
+      if ((count ?? 0) >= LIMITE_FILTROS[plan]) return error(plan === 'gratis' ? 'El plan gratis permite 1 alerta. Pasa a Pro para tener más.' : 'Llegaste al máximo de alertas.', 403);
+      const b = await req.json<Record<string, unknown>>();
+      const may = (v: unknown) => aLista(v).map((x) => sinTildes(x).toUpperCase());
+      const fila = ok(await sb.from('filtros').insert({
+        usuario_id: u.id, nombre: String(b.nombre ?? 'Mi alerta').slice(0, 60), tipos: aLista(b.tipos),
+        departamentos: may(b.departamentos), provincias: may(b.provincias), distritos: may(b.distritos),
+        precio_min: b.precio_min ? Number(b.precio_min) : null, precio_max: b.precio_max ? Number(b.precio_max) : null,
+        palabras: String(b.palabras ?? ''), solo_rebajas: Boolean(b.solo_rebajas),
+      }).select('id').single()) as { id: string };
+      return json({ ok: true, id: fila.id });
+    }
+    const fid = ruta.match(/^\/api\/filtros\/([\w-]+)$/);
+    if (m === 'DELETE' && fid) {
+      ok(await sb.from('filtros').delete().eq('id', fid[1]).eq('usuario_id', u.id));
+      return json({ ok: true });
+    }
+    if (m === 'POST' && ruta === '/api/aportes') {
+      const form = await req.formData();
+      const id = crypto.randomUUID();
+      const archivo = form.get('archivo') as unknown as File | null;
+      let key: string | null = null;
+      if (archivo && typeof archivo !== 'string' && archivo.size) {
+        if (archivo.size > 8_000_000) return error('El archivo pesa más de 8 MB');
+        if (!env.ARCHIVOS) return error('La subida de archivos no está activada', 501);
+        key = `aportes/${id}/${archivo.name.replace(/[^\w.-]/g, '_')}`;
+        await env.ARCHIVOS.put(key, archivo.stream(), { httpMetadata: { contentType: archivo.type } });
+      }
+      ok(await sb.from('aportes').insert({
+        id, usuario_id: u.id, origen: String(form.get('origen') ?? 'otro'),
+        url: (form.get('url') as string) || null, texto: (form.get('texto') as string) || null, archivo_key: key,
+      }));
+      ctxW.waitUntil(procesarAporteGuardado(env, sb, id).catch((e) => console.log('aporte', e)));
+      return json({ ok: true, id, mensaje: 'Gracias. Lo revisamos y, si es un remate, aparecerá en la app.' });
+    }
+  }
+
+  // ---------- administración ----------
+  if (ruta.startsWith('/api/admin')) {
+    if (!esAdmin(req, env)) return error('No autorizado', 401);
+    if (m === 'GET' && ruta === '/api/admin/pendientes') {
+      const remates = ok(await sb.from('remates').select('id, fuente_id, titulo, tipo_bien, departamento, distrito, precio_base, moneda, fecha_remate, confianza, url_fuente, texto_original')
+        .eq('revisado', false).eq('estado', 'vigente').order('creado_en', { ascending: false }).limit(100));
+      const aportes = ok(await sb.from('aportes').select('*').eq('estado', 'pendiente').order('creado_en', { ascending: false }).limit(100));
+      return json({ remates, aportes });
+    }
+    const acc = ruta.match(/^\/api\/admin\/remates\/([\w-]+)\/(aprobar|rechazar|editar)$/);
+    if (m === 'POST' && acc) {
+      if (acc[2] === 'rechazar') ok(await sb.from('remates').update({ estado: 'retirado' }).eq('id', acc[1]));
+      else {
+        const b = acc[2] === 'editar' ? await req.json<Record<string, unknown>>() : {};
+        const permitidos = ['titulo', 'tipo_bien', 'departamento', 'provincia', 'distrito', 'direccion', 'precio_base', 'precio_tasacion', 'moneda', 'convocatoria', 'fecha_remate', 'entidad', 'expediente'];
+        const cambios = Object.fromEntries(Object.entries(b).filter(([k]) => permitidos.includes(k)));
+        ok(await sb.from('remates').update({ ...cambios, revisado: true, actualizado_en: new Date().toISOString() }).eq('id', acc[1]));
+        ctxW.waitUntil(cruzar(sb, [acc[1]], []).then((a) => avisarInmediatos(env, a)));
+      }
+      return json({ ok: true });
+    }
+    const ap = ruta.match(/^\/api\/admin\/aportes\/([\w-]+)\/procesar$/);
+    if (m === 'POST' && ap) return json(await procesarAporteGuardado(env, sb, ap[1]));
+
+    if (m === 'POST' && ruta === '/api/admin/correr') {
+      const solo = url.searchParams.get('fuente');
+      const log: string[] = [];
+      const { lista, guardarHuellas } = await recolectores(sb);
+      const resumen = await correr(sb, crearCtx(env, log), solo ? lista.filter((r) => r.id === solo) : lista);
+      await guardarHuellas();
+      const avisos = await cruzar(sb, resumen.flatMap((r) => r.nuevos), resumen.flatMap((r) => r.rebajas));
+      await avisarInmediatos(env, avisos);
+      return json({ resumen: resumen.map((r) => ({ ...r, nuevos: r.nuevos.length, rebajas: r.rebajas.length })), avisos: avisos.length, log });
+    }
+    if (m === 'POST' && ruta === '/api/admin/boletin') {
+      // procesar a mano un boletín de El Peruano (o cualquier PDF de avisos)
+      const { url: pdfUrl } = await req.json<{ url: string }>();
+      const ctx = crearCtx(env);
+      const avisos = avisosDeRemate((await textoPdf(await ctx.fetchBytes(pdfUrl))).join('\n'));
+      let guardados = 0;
+      for (const a of avisos) {
+        const { bienes } = await extraerBienes(a.texto, ctx.ai);
+        for (const [i, b] of bienes.entries()) {
+          await guardarRemate(sb, { ...b, fuente_id: 'el_peruano', clave_externa: `${a.codigo}-${i}`, url_fuente: pdfUrl, url_documento: pdfUrl });
+          guardados++;
+        }
+      }
+      return json({ avisos: avisos.length, guardados });
+    }
+    if (m === 'POST' && ruta === '/api/admin/config') {
+      const b = await req.json<{ clase: string; entidad: string; url: string; tipo_bien?: string }>();
+      if (!['catalogo_pdf', 'pagina_vigilada'].includes(b.clase) || !b.url || !b.entidad) return error('Datos incompletos');
+      const id = idEstable(b.clase, b.url);
+      ok(await sb.from('fuentes_config').upsert({ id, clase: b.clase, entidad: b.entidad, url: b.url, tipo_bien: b.tipo_bien || null }));
+      return json({ ok: true, id });
+    }
+    if (m === 'GET' && ruta === '/api/admin/config') {
+      return json(ok(await sb.from('fuentes_config').select('*').order('clase').order('entidad')));
+    }
+    if (m === 'POST' && ruta === '/api/admin/plan') {
+      const b = await req.json<{ email: string; plan: 'gratis' | 'pro'; meses?: number }>();
+      const vence = b.plan === 'pro' ? new Date(Date.now() + (b.meses ?? 1) * 30 * 864e5).toISOString() : null;
+      const filas = ok(await sb.from('perfiles').update({ plan: b.plan, plan_vence: vence }).eq('email', b.email.toLowerCase()).select('id')) as unknown[];
+      if (!filas.length) return error('No hay un usuario con ese correo', 404);
+      return json({ ok: true, plan_vence: vence });
+    }
+    if (m === 'POST' && ruta === '/api/admin/fuente') {
+      const b = await req.json<{ id: string; activa: boolean }>();
+      ok(await sb.from('fuentes').update({ activa: b.activa }).eq('id', b.id));
+      return json({ ok: true });
+    }
+  }
+  return error('Ruta no encontrada', 404);
+}
+
+async function procesarAporteGuardado(env: Env, sb: SupabaseClient, id: string) {
+  const a = ok(await sb.from('aportes').select('*').eq('id', id).maybeSingle()) as { id: string; texto: string | null; url: string | null; origen: string | null; archivo_key: string | null } | null;
+  if (!a) return { error: 'no existe' };
+  let archivo: { bytes: Uint8Array; tipo: string } | null = null;
+  if (a.archivo_key && env.ARCHIVOS) {
+    const obj = await env.ARCHIVOS.get(a.archivo_key);
+    if (obj) archivo = { bytes: new Uint8Array(await obj.arrayBuffer()), tipo: obj.httpMetadata?.contentType ?? '' };
+  }
+  const items = await procesarAporte({ ...a, archivo }, crearCtx(env));
+  const ids: string[] = [];
+  for (const it of items) ids.push((await guardarRemate(sb, it)).id);
+  ok(await sb.from('aportes').update({ estado: ids.length ? 'procesado' : 'rechazado', remate_id: ids[0] ?? null }).eq('id', id));
+  return { remates: ids.length, ids };
+}
+
+/** Señales de riesgo a revisar antes de ofertar (no reemplaza a un abogado). */
+export function fichaRiesgo(r: Record<string, unknown>) {
+  const senales: { nivel: 'alto' | 'medio' | 'info'; texto: string }[] = [];
+  const grav = String(r.gravamenes ?? '');
+  if (grav) senales.push({ nivel: 'medio', texto: `Tiene cargas inscritas: ${grav.slice(0, 200)}. Las anteriores al embargo pueden no levantarse.` });
+  if (r.ocupado === 'si') senales.push({ nivel: 'alto', texto: 'El bien está ocupado: puede requerir un proceso de desalojo.' });
+  else if (r.ocupado !== 'no') senales.push({ nivel: 'medio', texto: 'No se sabe si está ocupado. Visítalo antes de ofertar.' });
+  if (r.categoria === 'inmueble') senales.push({ nivel: 'info', texto: 'Pide la partida registral en SUNARP (copia literal) y revisa los asientos de cargas.' });
+  if (r.fuente_id === 'remaju' || r.fuente_id === 'el_peruano') {
+    senales.push({ nivel: 'info', texto: 'Revisa el expediente: un vicio en el proceso puede anular el remate. Considera consultar a un abogado.' });
+  }
+  if (r.fuente_id === 'sunat_tributos') senales.push({ nivel: 'info', texto: 'SUNAT vende "como está y donde está": no hay reclamos después.' });
+  if (Number(r.confianza) < 0.8) senales.push({ nivel: 'medio', texto: 'Parte de estos datos se leyó automáticamente de un aviso. Confírmalos en la fuente oficial.' });
+  if (r.convocatoria && Number(r.convocatoria) >= 2) senales.push({ nivel: 'info', texto: `Está en ${r.convocatoria}ª convocatoria: ya no se vendió antes y el precio base bajó.` });
+  return { senales };
+}
+
+export default {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(req.url);
+    if (url.pathname.startsWith('/api/')) {
+      try { return await api(req, env, ctx); } catch (e) { console.log(e); return error('Error interno', 500); }
+    }
+    return env.ASSETS ? env.ASSETS.fetch(req) : new Response('Alerta Remates', { status: 200 });
+  },
+
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const sb = supabaseServicio(env);
+    if (event.cron === '0 13 * * 1') {
+      // lunes 8 a. m. Lima: resumen semanal del plan gratis
+      const porUsuario = await pendientesResumen(sb);
+      for (const [email, lista] of porUsuario) {
+        if (lista[0].plan !== 'pro') {
+          await enviarCorreo(env, email, `Tu resumen semanal: ${lista.length} remate(s)`, htmlResumen(lista, env.APP_URL ?? ''));
+        }
+        await marcarResumenEnviado(sb, email);
+      }
+      return;
+    }
+    // todos los días: recolectar y avisar
+    const { lista, guardarHuellas } = await recolectores(sb);
+    const resumen = await correr(sb, crearCtx(env), lista);
+    await guardarHuellas();
+    const avisos = await cruzar(sb, resumen.flatMap((r) => r.nuevos), resumen.flatMap((r) => r.rebajas));
+    ctx.waitUntil(avisarInmediatos(env, avisos));
+  },
+};
