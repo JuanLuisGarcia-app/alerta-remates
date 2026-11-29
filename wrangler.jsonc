@@ -13,9 +13,9 @@
   },
   "limits": { "cpu_ms": 300000 },
   "vars": {
-    "APP_URL": "https://alerta-remates.TU-SUBDOMINIO.workers.dev",
-    "SUPABASE_URL": "https://TU-PROYECTO.supabase.co",
-    "SUPABASE_ANON_KEY": "CLAVE_PUBLICA_ANON"
+    "APP_URL": "https://alerta-remates.inversionesgeneralesakg.workers.dev",
+    "SUPABASE_URL": "https://pfdiukdnzbncbrbldnjv.supabase.co",
+    "SUPABASE_ANON_KEY": "sb_publishable_Yl-1cr-VNuIP23Kuw7Cm9A_jMaVfQQT"
   }
   // Secretos (no van aquí): SUPABASE_SERVICE_ROLE_KEY, ADMIN_TOKEN, RESEND_API_KEY, EMAIL_FROM, CONTACTO
 }

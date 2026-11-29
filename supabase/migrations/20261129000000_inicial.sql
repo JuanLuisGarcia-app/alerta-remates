@@ -210,6 +210,7 @@ create policy "mis aportes" on public.aportes for select using (auth.uid() = usu
 -- Las funciones que escriben solo las usa el Worker (clave de servicio)
 revoke execute on function public.guardar_remate(jsonb) from public, anon, authenticated;
 revoke execute on function public.vencer_pasados(timestamptz) from public, anon, authenticated;
+revoke execute on function public.crear_perfil() from public, anon, authenticated;
 
 -- ---------- fuentes iniciales ----------
 insert into public.fuentes (id, nombre, nivel, url) values
