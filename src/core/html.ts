@@ -91,3 +91,18 @@ export function tablaAFilas(tabla: Element): Record<string, string>[] {
     return o;
   }).filter((o) => Object.values(o).some(Boolean));
 }
+
+/**
+ * Foto principal de una página: la de Open Graph (og:image) o la primera imagen de contenido.
+ * Se ignoran logos, íconos y banners del sitio.
+ */
+export function fotoDePagina(html: string, base: string): string | null {
+  const og = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)?.[1]
+    ?? html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i)?.[1];
+  const candidatas = [og, ...[...html.matchAll(/<img[^>]+src=["']([^"']+\.(?:jpe?g|png|webp)(?:\?[^"']*)?)["']/gi)].map((m) => m[1])];
+  for (const c of candidatas) {
+    if (!c || /logo|icon|escudo|banner|sprite|avatar|favicon|placeholder|default-share|gob-pe/i.test(c)) continue;
+    try { const u = new URL(c.replace(/&amp;/g, '&'), base); if (u.protocol === 'https:') return u.toString(); } catch { /* sigue */ }
+  }
+  return null;
+}

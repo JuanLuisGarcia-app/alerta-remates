@@ -1,4 +1,4 @@
-import { absoluta, doc, textoDe } from '../core/html';
+import { absoluta, doc, fotoDePagina, textoDe } from '../core/html';
 import { extraerBienes } from '../core/extraer';
 import { DEPARTAMENTOS, limpiar, parseFecha, sinTildes } from '../core/normalize';
 import type { Ctx, Nivel, Recolector, RemateNuevo } from '../core/types';
@@ -101,6 +101,7 @@ export async function bienesDeNota(
     fuente_id: fuente, clave_externa: notaId, titulo, tipo_bien: tipoGeneral,
     ...(regiones.length > 1 ? { departamento: null, provincia: null, distrito: null, direccion: `Varias regiones: ${regiones.join(', ')}` } : {}),
     fecha_remate: evento, entidad, url_fuente: url, confianza: 0.6, revisado: true, texto_original: cuerpo.slice(0, 4000),
+    imagen_url: fotoDePagina(html, url),
   };
   // con IA, además, cada bien con precio y descripción concreta
   const { bienes, metodo } = await extraerBienes(`${titulo}\n${cuerpo}`, ctx.ai);
@@ -109,7 +110,7 @@ export async function bienesDeNota(
     : [];
   return [aviso, ...concretos.map((b, i) => ({
     ...b, fuente_id: fuente, clave_externa: `${notaId}-${i}`, entidad: b.entidad ?? entidad,
-    fecha_remate: b.fecha_remate ?? evento, url_fuente: url,
+    fecha_remate: b.fecha_remate ?? evento, url_fuente: url, imagen_url: fotoDePagina(html, url),
   }))];
 }
 

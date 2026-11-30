@@ -13,3 +13,10 @@ test('sin ubicación: la sede del juzgado', () => {
   const q = consultas({ id: 'y', titulo: 'Remate judicial de inmueble (simple) – YURIMAGUAS', entidad: 'Corte Superior de Justicia – YURIMAGUAS', direccion: null, distrito: null, provincia: null, departamento: null });
   expect(q).toEqual([['YURIMAGUAS, Perú', 'provincia']]);
 });
+
+test('foto principal de una página', async () => {
+  const { fotoDePagina } = await import('../src/core/html');
+  expect(fotoDePagina('<meta property="og:image" content="https://cdn.www.gob.pe/uploads/foto-subasta.jpg">', 'https://www.gob.pe/x')).toBe('https://cdn.www.gob.pe/uploads/foto-subasta.jpg');
+  expect(fotoDePagina('<img src="/sites/logo.png"><img src="/sites/default/files/casa.jpg">', 'https://rematestributarios.sunat.gob.pe/node/1')).toBe('https://rematestributarios.sunat.gob.pe/sites/default/files/casa.jpg');
+  expect(fotoDePagina('<p>sin fotos</p>', 'https://a.pe')).toBeNull();
+});

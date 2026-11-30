@@ -1,4 +1,4 @@
-import { absoluta, doc, paresEtiquetaValor, textoDe, valor } from '../core/html';
+import { absoluta, fotoDePagina, doc, paresEtiquetaValor, textoDe, valor } from '../core/html';
 import { detectarConvocatoria, detectarTipo, limpiar, parseFecha, parsePrecio, sinTildes } from '../core/normalize';
 import type { Ctx, Recolector, RemateNuevo } from '../core/types';
 
@@ -72,6 +72,7 @@ export function parseDetalle(html: string, id: string): RemateNuevo {
     gravamenes: valor(pares, 'gravámenes', 'gravamenes'),
     url_fuente: `${BASE}/node/${id}`,
     url_documento: pdf ? absoluta(BASE, pdf) : null,
+    imagen_url: fotoDePagina(html, BASE),
   };
 }
 
