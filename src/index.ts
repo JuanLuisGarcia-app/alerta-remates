@@ -8,7 +8,7 @@ import { guardarRemate } from './core/store';
 import type { Ctx, Env, RemateNuevo } from './core/types';
 import { procesarAporte } from './fuentes/aportes';
 import { avisosDeRemate } from './fuentes/el-peruano';
-import { porCodigos, porIa } from './fuentes/catalogos-pdf';
+import { CATALOGOS_BBVA, ENTIDAD_BBVA, porCodigos, porIa } from './fuentes/catalogos-pdf';
 import { extraerBienes } from './core/extraer';
 import { textoPdf } from './core/pdf';
 import { correr, recolectores } from './fuentes/index';
@@ -190,7 +190,9 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
       const muestras = (ok(await sb.from('robot_muestras').select('url').eq('pendiente', true).like('url', 'http%')) as { url: string }[]).map((x) => x.url);
       // remates de REMAJU que ya tienen su detalle leído (el robot no los vuelve a abrir)
       const conDetalle = (ok(await sb.from('remates').select('clave_externa').eq('fuente_id', 'remaju').not('precio_tasacion', 'is', null).limit(5000)) as { clave_externa: string }[]).map((r) => r.clave_externa);
-      return json({ fuentes, muestras, remaju_con_detalle: conDetalle });
+      // catálogos PDF que el robot descarga desde Perú y manda para leer aquí
+      const pdfs = fuentes.includes('bbva') ? CATALOGOS_BBVA.map((c) => ({ fuente: 'bbva', url: c.url })) : [];
+      return json({ fuentes, muestras, remaju_con_detalle: conDetalle, pdfs });
     }
     if (m === 'POST' && ruta === '/api/robot/remates') {
       const b = await req.json<{ fuente: string; items: RemateNuevo[]; error?: string }>();
@@ -238,6 +240,27 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
       if (b.fin) ok(await sb.from('fuentes').update({ ultima_corrida: new Date().toISOString(), ultimo_estado: 'ok' }).eq('id', b.fuente));
       ctxW.waitUntil(cruzar(sb, nuevos, rebajas).then((x) => avisarInmediatos(env, x)));
       return json({ ok: true, guardados });
+    }
+    if (m === 'POST' && ruta === '/api/robot/pdf') {
+      // catálogo PDF descargado por el robot (BBVA): se lee aquí con Workers AI
+      const b = await req.json<{ fuente: string; url: string; base64: string; fin?: boolean }>();
+      const fuente = ok(await sb.from('fuentes').select('id').eq('id', b.fuente).eq('via', 'robot_peru').maybeSingle());
+      if (!fuente) return error('Fuente no asignada al robot', 400);
+      const cat = CATALOGOS_BBVA.find((c) => c.url === b.url) ?? { url: b.url };
+      const bytes = Uint8Array.from(atob(b.base64), (c) => c.charCodeAt(0));
+      const ctx = crearCtx(env);
+      const paginas = await textoPdf(bytes, ctx.ai);
+      const opts = { id: b.fuente, entidad: ENTIDAD_BBVA };
+      const items = ctx.ai ? await porIa(paginas, cat, opts, ctx) : paginas.flatMap((p) => porCodigos(p, cat, opts));
+      const nuevos: string[] = []; const rebajas: string[] = [];
+      for (const it of items) {
+        const g = await guardarRemate(sb, it);
+        if (g.cambio === 'nuevo') nuevos.push(g.id);
+        if (g.cambio === 'rebaja') rebajas.push(g.id);
+      }
+      if (b.fin) ok(await sb.from('fuentes').update({ ultima_corrida: new Date().toISOString(), ultimo_estado: 'ok' }).eq('id', b.fuente));
+      ctxW.waitUntil(cruzar(sb, nuevos, rebajas).then((x) => avisarInmediatos(env, x)));
+      return json({ ok: true, inmuebles: items.length, nuevos: nuevos.length });
     }
     if (m === 'POST' && ruta === '/api/robot/muestra') {
       const b = await req.json<{ url: string; status: number; contenido: string }>();

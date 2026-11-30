@@ -114,10 +114,7 @@ const etiquetaTipo = (t: TipoBien) => ({
 }[t]);
 
 const BBVA = 'https://www.bbva.pe/content/dam/public-web/peru/documents/personas/irbsa/';
-export const bbva = recolectorCatalogos({
-  id: 'bbva',
-  entidad: 'BBVA – Inmuebles y Recuperaciones (IRBSA)',
-  catalogos: [
+export const CATALOGOS_BBVA: CatalogoPdf[] = [
     { url: `${BBVA}IRBSA_Lima_CASAS.pdf`, tipo: 'casa', zona: 'LIMA' },
     { url: `${BBVA}IRBSA_Provincia_CASAS.pdf`, tipo: 'casa', zona: 'PROVINCIA' },
     { url: `${BBVA}IRBSA_Lima_DEPARTAMENTOS.pdf`, tipo: 'departamento', zona: 'LIMA' },
@@ -129,8 +126,9 @@ export const bbva = recolectorCatalogos({
     { url: `${BBVA}IRBSA_Lima_TERRENOS.pdf`, tipo: 'terreno', zona: 'LIMA' },
     { url: `${BBVA}IRBSA_Provincia_TERRENOS.pdf`, tipo: 'terreno', zona: 'PROVINCIA' },
     { url: `${BBVA}IRBSA_Provincia_OTROS.pdf`, zona: 'PROVINCIA' },
-  ],
-});
+];
+export const ENTIDAD_BBVA = 'BBVA – Inmuebles y Recuperaciones (IRBSA)';
+export const bbva = recolectorCatalogos({ id: 'bbva', entidad: ENTIDAD_BBVA, catalogos: CATALOGOS_BBVA });
 
 /**
  * Otros bancos y cajas: se cargan desde la base (tabla fuentes_config) para poder

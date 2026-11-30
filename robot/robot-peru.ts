@@ -14,7 +14,7 @@ import { parseDetalleRemaju, parsePortada } from '../src/fuentes/remaju';
 import type { RemateNuevo } from '../src/core/types';
 import { satLima } from '../src/fuentes/sat-lima';
 
-const VERSION = '4';
+const VERSION = '5';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
@@ -66,7 +66,7 @@ const ctx: Ctx = {
 
 async function main() {
   // La app dice qué fuentes correr y qué páginas mirar (así se cambia sin tocar el servidor)
-  const tareas = await app(`/api/robot/tareas?version=${VERSION}`) as { fuentes: string[]; muestras: string[]; remaju_con_detalle?: string[] };
+  const tareas = await app(`/api/robot/tareas?version=${VERSION}`) as { fuentes: string[]; muestras: string[]; remaju_con_detalle?: string[]; pdfs?: { fuente: string; url: string }[] };
 
   if ((tareas.fuentes ?? []).includes('remaju')) {
     try {
@@ -86,6 +86,25 @@ async function main() {
       console.log(`el_peruano: ERROR ${error}`);
       await app('/api/robot/remates', { fuente: 'el_peruano', items: [], error }).catch(() => {});
     }
+  }
+
+  // Catálogos PDF (BBVA): se descargan desde Perú y se mandan a la app para leerlos
+  const pdfs = tareas.pdfs ?? [];
+  let errores = 0;
+  for (const [i, p] of pdfs.entries()) {
+    try {
+      const r = await traer(p.url);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const base64 = Buffer.from(await r.arrayBuffer()).toString('base64');
+      const res = await app('/api/robot/pdf', { fuente: p.fuente, url: p.url, base64, fin: i === pdfs.length - 1 });
+      console.log(`${p.fuente}: ${p.url.split('/').pop()} →`, res);
+    } catch (e) {
+      errores++;
+      console.log(`${p.fuente}: no se pudo con ${p.url.split('/').pop()}: ${(e as Error).message}`);
+    }
+  }
+  if (pdfs.length && errores === pdfs.length) {
+    await app('/api/robot/remates', { fuente: pdfs[0].fuente, items: [], error: 'no se pudo descargar ningún catálogo' }).catch(() => {});
   }
 
   for (const id of tareas.fuentes ?? []) {
