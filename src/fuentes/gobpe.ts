@@ -1,6 +1,6 @@
 import { absoluta, doc, textoDe } from '../core/html';
 import { extraerBienes } from '../core/extraer';
-import { limpiar, parseFecha } from '../core/normalize';
+import { DEPARTAMENTOS, limpiar, parseFecha, sinTildes } from '../core/normalize';
 import type { Ctx, Nivel, Recolector, RemateNuevo } from '../core/types';
 
 /**
@@ -85,8 +85,11 @@ export async function bienesDeNota(
   if (!evento && publicada && (ctx.hoy.getTime() - new Date(publicada).getTime()) > 45 * 864e5) return [];
 
   const tipoGeneral = /veh[ií]culo|auto|camionet/i.test(titulo) ? 'vehiculo' : /inmueble|predio|terreno|casa|departamento/i.test(titulo) ? 'terreno' : 'otro';
+  // si el anuncio nombra varias regiones ("Lima, Junín y Arequipa") no lo pegamos a una sola
+  const regiones = DEPARTAMENTOS.filter((d) => new RegExp(`(^|[^A-Z])${d}([^A-Z]|$)`).test(sinTildes(titulo).toUpperCase()));
   const aviso: RemateNuevo = {
     fuente_id: fuente, clave_externa: notaId, titulo, tipo_bien: tipoGeneral,
+    ...(regiones.length > 1 ? { departamento: null, provincia: null, distrito: null, direccion: `Varias regiones: ${regiones.join(', ')}` } : {}),
     fecha_remate: evento, entidad, url_fuente: url, confianza: 0.6, revisado: true, texto_original: cuerpo.slice(0, 4000),
   };
   // con IA, además, cada bien con precio y descripción concreta
