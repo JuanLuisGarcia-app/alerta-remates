@@ -142,6 +142,8 @@ async function vistaBuscar() {
   const tipos = h('div', { class: 'tipos', role: 'group', 'aria-label': 'Tipo de bien' });
   const cuenta = h('span', { class: 'cuenta' }, '…');
   const regiones = h('span', { class: 'cuenta' }, '…');
+  const pila = h('div', { class: 'pila' });
+  const vitrina = h('div', { class: 'vitrina' }, pila, escenaMartillo());
 
   const pintarTipos = (porTipo = {}) => {
     const lista = [['', 'Todo', null], ...Object.entries(TIPOS).filter(([k]) => porTipo[k]).map(([k, t]) => [k, t, porTipo[k]])];
@@ -177,7 +179,7 @@ async function vistaBuscar() {
       h('div', {},
         h('h1', {}, 'Los remates del Perú, antes que nadie'),
         h('p', {}, 'Hoy hay ', cuenta, ' remates vigentes en ', regiones, ' departamentos: Poder Judicial, SUNAT, El Peruano, entidades del Estado y bancos.')),
-      escenaMartillo())),
+      vitrina)),
     h('form', { class: 'filtros', onsubmit: buscar, onchange: buscar },
       h('label', { class: 'q' }, 'Dónde o qué buscas', f.q), h('label', {}, 'Departamento', f.departamento),
       h('label', {}, 'Precio máximo (S/)', f.precio_max), h('label', {}, 'Ordenar por', f.orden),
@@ -190,6 +192,13 @@ async function vistaBuscar() {
   api('/api/portada').then((d) => {
     contar(cuenta, d.total); contar(regiones, Object.keys(d.por_departamento).length);
     pintarTipos(d.por_tipo);
+    // tres remates reales (foto del aviso o vista satelital) en la portada
+    const reales = (d.destacados || []).slice(0, 3);
+    if (reales.length) {
+      vitrina.classList.add('con-fotos');
+      pila.replaceChildren(...reales.map((r) => h('a', { class: 'carta', href: `#/remate/${r.id}`, title: tituloBonito(r.titulo) },
+        foto(r), h('span', { class: 'carta-pie' }, h('b', {}, soles(r.precio_base, r.moneda)), ' ', lugar(r).split(',')[0]))));
+    }
   }).catch(() => { cuenta.textContent = 'cientos de'; regiones.textContent = 'varios'; });
 }
 

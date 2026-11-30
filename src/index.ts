@@ -109,7 +109,11 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
     // números de la portada: cuántos remates vigentes hay, por tipo y por departamento
     const filas = ok(await sb.from('remates').select('tipo_bien, departamento').eq('estado', 'vigente').eq('revisado', true).limit(10000)) as { tipo_bien: string; departamento: string | null }[];
     const contar = (k: 'tipo_bien' | 'departamento') => filas.reduce<Record<string, number>>((a, f) => { const v = f[k]; if (v) a[v] = (a[v] ?? 0) + 1; return a; }, {});
-    return json({ total: filas.length, por_tipo: contar('tipo_bien'), por_departamento: contar('departamento') }, 200, { 'Cache-Control': 'public, max-age=300' });
+    // remates con imagen real (foto del aviso o vista satelital precisa) para la portada
+    const destacados = ok(await sb.from('remates').select(COLUMNAS_LISTA).eq('estado', 'vigente').eq('revisado', true)
+      .or('imagen_url.not.is.null,geo_precision.eq.direccion,geo_precision.eq.distrito')
+      .order('imagen_url', { ascending: true, nullsFirst: false }).order('creado_en', { ascending: false }).limit(12));
+    return json({ total: filas.length, por_tipo: contar('tipo_bien'), por_departamento: contar('departamento'), destacados }, 200, { 'Cache-Control': 'public, max-age=300' });
   }
 
   const det = ruta.match(/^\/api\/remates\/([\w-]+)$/);
