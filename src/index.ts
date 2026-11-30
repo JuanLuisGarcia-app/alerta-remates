@@ -11,6 +11,7 @@ import { avisosDeRemate } from './fuentes/el-peruano';
 import { CATALOGOS_BBVA, ENTIDAD_BBVA, porCodigos, porIa } from './fuentes/catalogos-pdf';
 import { extraerBienes } from './core/extraer';
 import { geocodificarPendientes } from './core/geo';
+import { crearSuscripcion, procesarAvisoMp } from './core/pagos';
 import { completarDesdeAviso } from './core/avisos';
 import { textoPdf } from './core/pdf';
 import { correr, recolectores } from './fuentes/index';
@@ -98,7 +99,7 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
 
   // configuración pública para que la web inicie sesión con Supabase
   if (m === 'GET' && ruta === '/api/config') {
-    return json({ supabaseUrl: env.SUPABASE_URL, supabaseAnonKey: env.SUPABASE_ANON_KEY, appUrl: env.APP_URL ?? url.origin, mapboxToken: env.MAPBOX_TOKEN ?? null });
+    return json({ supabaseUrl: env.SUPABASE_URL, supabaseAnonKey: env.SUPABASE_ANON_KEY, appUrl: env.APP_URL ?? url.origin, mapboxToken: env.MAPBOX_TOKEN ?? null, pagos: Boolean(env.MP_ACCESS_TOKEN) });
   }
 
   const sb = supabaseServicio(env);
@@ -150,11 +151,24 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
   }
 
   // ---------- con sesión ----------
-  if (ruta.startsWith('/api/yo') || ruta.startsWith('/api/filtros') || ruta === '/api/aportes') {
+  if (m === 'POST' && ruta === '/api/mp/aviso') {
+    // aviso (webhook) de Mercado Pago: tipo e id vienen en la URL o en el cuerpo
+    const cuerpo = await req.json<{ type?: string; action?: string; data?: { id?: string } }>().catch(() => ({} as { type?: string; data?: { id?: string } }));
+    const tipo = url.searchParams.get('type') ?? url.searchParams.get('topic') ?? cuerpo.type ?? '';
+    const id = url.searchParams.get('data.id') ?? url.searchParams.get('id') ?? cuerpo.data?.id ?? '';
+    if (!id) return json({ ok: true });
+    try { return json({ ok: true, estado: await procesarAvisoMp(env, sb, tipo, String(id)) }); }
+    catch (e) { return error((e as Error).message, 500); }
+  }
+  if (ruta.startsWith('/api/yo') || ruta.startsWith('/api/filtros') || ruta === '/api/aportes' || ruta === '/api/pro/suscribir') {
     const u = await usuarioDe(req, sb);
     if (!u) return error('Inicia sesión', 401);
     const plan = planVigente(u);
 
+    if (m === 'POST' && ruta === '/api/pro/suscribir') {
+      try { return json({ url: await crearSuscripcion(env, { id: u.id, email: u.email }, env.APP_URL ?? url.origin) }); }
+      catch (e) { return error((e as Error).message, 503); }
+    }
     if (m === 'GET' && ruta === '/api/yo') {
       const filtros = ok(await sb.from('filtros').select('*').eq('usuario_id', u.id).order('creado_en'));
       return json({ email: u.email, nombre: u.nombre, plan, plan_vence: u.plan_vence, limite_filtros: LIMITE_FILTROS[plan], filtros });

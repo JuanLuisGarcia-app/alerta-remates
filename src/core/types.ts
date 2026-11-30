@@ -89,6 +89,7 @@ export interface Env {
   RESEND_API_KEY?: string;
   APP_URL?: string;
   CONTACTO?: string;
-  MAPBOX_TOKEN?: string; // pública (pk.…): imágenes satelitales de la zona
+  MAPBOX_TOKEN?: string;
+  MP_ACCESS_TOKEN?: string; // secreta: Access Token de producción de Mercado Pago // pública (pk.…): imágenes satelitales de la zona
   ROBOT_TOKEN?: string; // clave compartida con el robot de Perú   // correo o web de contacto que va en el User-Agent de los robots
 }

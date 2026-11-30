@@ -430,6 +430,16 @@ async function vistaFuentes() {
 }
 
 function vistaPlanes() {
+  const volvio = location.hash.includes('pago=volvio');
+  const estadoPago = h('div', {}, volvio ? mensaje('Gracias. Mercado Pago nos avisará en unos minutos y tu plan Pro se activará solo. Puedes verlo en "Mis alertas".') : null);
+  const botonPro = config.pagos
+    ? h('button', { type: 'button', onclick: async (e) => {
+        if (!token()) { vistaEntrar('Entra con tu correo para suscribirte. Usa el mismo correo de tu cuenta de Mercado Pago.'); return; }
+        e.target.disabled = true; e.target.textContent = 'Abriendo Mercado Pago…';
+        try { const r = await api('/api/pro/suscribir', { method: 'POST' }); location.href = r.url; }
+        catch (err) { e.target.disabled = false; e.target.textContent = 'Suscribirme con Mercado Pago'; estadoPago.replaceChildren(mensaje(err.message, true)); }
+      } }, 'Suscribirme con Mercado Pago')
+    : h('p', { class: 'sub' }, 'Pago con Mercado Pago: muy pronto.');
   render(
     h('h1', {}, 'Planes'),
     h('div', { class: 'planes' },
@@ -439,7 +449,8 @@ function vistaPlanes() {
       h('div', { class: 'caja plan-pro' }, h('h2', {}, 'Pro'), h('div', { class: 'precio' }, PRECIO_PRO),
         h('ul', {}, h('li', {}, 'Aviso el mismo día que se publica'), h('li', {}, 'Hasta 15 alertas'), h('li', {}, 'Aviso cuando un remate baja de precio'),
           h('li', {}, 'Ficha de riesgo antes de ofertar'), h('li', {}, 'Historial de precios por convocatoria')),
-        h('p', { class: 'sub' }, 'Pago con tarjeta y Yape: próximamente. Mientras tanto, escríbenos para activarlo.'))),
+        h('p', { class: 'sub' }, 'Cobro mensual con tarjeta a través de Mercado Pago. Cancelas cuando quieras desde tu cuenta de Mercado Pago.'),
+        estadoPago, botonPro)),
   );
 }
 
