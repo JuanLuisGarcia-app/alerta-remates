@@ -9,13 +9,16 @@
  *   APP_URL      https://alerta-remates.inversionesgeneralesakg.workers.dev
  *   ROBOT_TOKEN  clave compartida con el Worker (secreto ROBOT_TOKEN en Cloudflare)
  */
+import 'core-js/actual/iterator';
+import 'core-js/actual/promise/with-resolvers';
+import 'core-js/actual/map/group-by';
 import type { Ctx, Recolector } from '../src/core/types';
 import { parseDetalleRemaju, parsePortada } from '../src/fuentes/remaju';
 import type { RemateNuevo } from '../src/core/types';
 import { satLima } from '../src/fuentes/sat-lima';
 import { extractText, getDocumentProxy } from 'unpdf';
 
-const VERSION = '10';
+const VERSION = '11';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
