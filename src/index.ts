@@ -66,7 +66,7 @@ const planVigente = (u: { plan: string; plan_vence: string | null }) =>
 const aLista = (v: unknown): string[] => Array.isArray(v) ? v.map(String).filter(Boolean)
   : typeof v === 'string' && v ? v.split(',').map((s) => s.trim()).filter(Boolean) : [];
 
-const uaGeo = (env: Env) => `AlertaRemates/1.0 (${env.APP_URL ?? 'alerta-remates'}; ${env.CONTACTO ?? 'inversionesgeneralesakg@gmail.com'})`;
+const uaGeo = (env: Env) => `AlertaRemates/1.0 (${env.APP_URL ?? 'alerta-remates'}; ${env.CONTACTO ?? 'contacto en la web'})`;
 
 const COLUMNAS_LISTA = 'id, fuente_id, titulo, tipo_bien, categoria, departamento, provincia, distrito, precio_base, precio_tasacion, moneda, convocatoria, fecha_remate, fecha_limite_inscripcion, modalidad, entidad, area_m2, confianza, creado_en, imagen_url, lat, lon, geo_precision';
 
@@ -319,7 +319,7 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
 
     if (m === 'POST' && ruta === '/api/admin/geo') {
       const log: string[] = [];
-      const n = await geocodificarPendientes(sb, uaGeo(env), Math.min(80, Number(url.searchParams.get('max') ?? 40) || 40), (x) => log.push(x));
+      const n = await geocodificarPendientes(sb, uaGeo(env), Math.min(150, Number(url.searchParams.get('max') ?? 100) || 100), (x) => log.push(x));
       return json({ ubicados: n, log });
     }
     if (m === 'POST' && ruta === '/api/admin/correr') {

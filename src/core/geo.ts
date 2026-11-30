@@ -36,15 +36,19 @@ export async function geocodificarPendientes(sb: SupabaseClient, ua: string, max
     .eq('estado', 'vigente').eq('revisado', true).is('lat', null).is('geo_intento', null)
     .order('creado_en', { ascending: false }).limit(maximo)) as Fila[];
   let ubicados = 0;
+  // muchos remates comparten distrito: la misma consulta no se repite en la corrida
+  const memo = new Map<string, { lat: number; lon: number } | null>();
   for (const r of filas) {
     let hallado: { lat: number; lon: number; precision: Precision } | null = null;
     for (const [q, precision] of consultas(r)) {
+      if (memo.has(q)) { const m = memo.get(q); if (m) { hallado = { ...m, precision }; break; } continue; }
       await new Promise((res) => setTimeout(res, 1100));
       try {
         const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=pe&limit=1&accept-language=es&q=${encodeURIComponent(q)}`;
         const res = await fetch(u, { headers: { 'User-Agent': ua, Referer: 'https://alerta-remates.inversionesgeneralesakg.workers.dev' } });
         if (res.status === 429 || res.status === 403) { log(`geo: Nominatim respondió ${res.status}, se para por ahora`); return ubicados; }
         const d = await res.json() as { lat: string; lon: string }[];
+        memo.set(q, d[0] ? { lat: Number(d[0].lat), lon: Number(d[0].lon) } : null);
         if (d[0]) { hallado = { lat: Number(d[0].lat), lon: Number(d[0].lon), precision }; break; }
       } catch (e) { log(`geo: ${(e as Error).message}`); }
     }
