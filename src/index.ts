@@ -10,6 +10,7 @@ import { procesarAporte } from './fuentes/aportes';
 import { avisosDeRemate } from './fuentes/el-peruano';
 import { CATALOGOS_BBVA, ENTIDAD_BBVA, porCodigos, porIa } from './fuentes/catalogos-pdf';
 import { extraerBienes } from './core/extraer';
+import { geocodificarPendientes } from './core/geo';
 import { completarDesdeAviso } from './core/avisos';
 import { textoPdf } from './core/pdf';
 import { correr, recolectores } from './fuentes/index';
@@ -65,7 +66,9 @@ const planVigente = (u: { plan: string; plan_vence: string | null }) =>
 const aLista = (v: unknown): string[] => Array.isArray(v) ? v.map(String).filter(Boolean)
   : typeof v === 'string' && v ? v.split(',').map((s) => s.trim()).filter(Boolean) : [];
 
-const COLUMNAS_LISTA = 'id, fuente_id, titulo, tipo_bien, categoria, departamento, provincia, distrito, precio_base, precio_tasacion, moneda, convocatoria, fecha_remate, fecha_limite_inscripcion, modalidad, entidad, area_m2, confianza, creado_en, imagen_url';
+const uaGeo = (env: Env) => `AlertaRemates/1.0 (${env.APP_URL ?? 'alerta-remates'}; ${env.CONTACTO ?? 'inversionesgeneralesakg@gmail.com'})`;
+
+const COLUMNAS_LISTA = 'id, fuente_id, titulo, tipo_bien, categoria, departamento, provincia, distrito, precio_base, precio_tasacion, moneda, convocatoria, fecha_remate, fecha_limite_inscripcion, modalidad, entidad, area_m2, confianza, creado_en, imagen_url, lat, lon, geo_precision';
 
 async function buscar(sb: SupabaseClient, p: URLSearchParams) {
   let q = sb.from('remates').select(COLUMNAS_LISTA, { count: 'exact' }).eq('estado', 'vigente').eq('revisado', true);
@@ -95,7 +98,7 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
 
   // configuración pública para que la web inicie sesión con Supabase
   if (m === 'GET' && ruta === '/api/config') {
-    return json({ supabaseUrl: env.SUPABASE_URL, supabaseAnonKey: env.SUPABASE_ANON_KEY, appUrl: env.APP_URL ?? url.origin });
+    return json({ supabaseUrl: env.SUPABASE_URL, supabaseAnonKey: env.SUPABASE_ANON_KEY, appUrl: env.APP_URL ?? url.origin, mapboxToken: env.MAPBOX_TOKEN ?? null });
   }
 
   const sb = supabaseServicio(env);
@@ -314,6 +317,11 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
     const ap = ruta.match(/^\/api\/admin\/aportes\/([\w-]+)\/procesar$/);
     if (m === 'POST' && ap) return json(await procesarAporteGuardado(env, sb, ap[1]));
 
+    if (m === 'POST' && ruta === '/api/admin/geo') {
+      const log: string[] = [];
+      const n = await geocodificarPendientes(sb, uaGeo(env), Math.min(80, Number(url.searchParams.get('max') ?? 40) || 40), (x) => log.push(x));
+      return json({ ubicados: n, log });
+    }
     if (m === 'POST' && ruta === '/api/admin/correr') {
       const solo = url.searchParams.get('fuente');
       const log: string[] = [];
@@ -451,5 +459,7 @@ export default {
     await guardarHuellas();
     const avisos = await cruzar(sb, resumen.flatMap((r) => r.nuevos), resumen.flatMap((r) => r.rebajas));
     ctx.waitUntil(avisarInmediatos(env, avisos));
+    // ubicar en el mapa los remates nuevos (un pedido por segundo a OpenStreetMap)
+    await geocodificarPendientes(sb, uaGeo(env), 60).catch(() => 0);
   },
 };

@@ -96,6 +96,9 @@ a.tarjeta:hover { transform: translateY(-3px); box-shadow: 0 16px 30px -22px rgb
 .foto { position: relative; aspect-ratio: 4 / 3; background: var(--tinta-suave); overflow: hidden; }
 .foto img, .foto svg { width: 100%; height: 100%; object-fit: cover; }
 .foto .fuente { position: absolute; left: 10px; bottom: 10px; background: rgba(15,59,52,.88); color: #fff; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+.foto .zona, .portada-ficha .zona { position: absolute; right: 10px; bottom: 10px; background: rgba(255,255,255,.9); color: var(--tinta); font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+.creditos { position: absolute; left: 50%; transform: translateX(-50%); bottom: 2px; font-size: 9px; color: rgba(255,255,255,.85); text-shadow: 0 0 2px #000; white-space: nowrap; }
+.foto .creditos { bottom: 1px; }
 .sello { position: absolute; top: 12px; right: 10px; transform: rotate(-7deg); color: var(--lacre); background: rgba(255,255,255,.92);
   border: 2.5px solid currentColor; border-radius: 8px; padding: 2px 9px; font-family: var(--display); font-weight: 800; font-size: 15px;
   box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3px currentColor; }

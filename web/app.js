@@ -93,7 +93,19 @@ function ilustracion(tipo, clave = '', mini = false, ajuste = 'slice') {
 function foto(r, clase = 'foto') {
   const caja = h('div', { class: clase });
   const ajuste = clase === 'foto' ? 'slice' : 'meet';
-  if (r.imagen_url) {
+  const zona = !r.imagen_url && config.mapboxToken && r.lat != null && r.lon != null;
+  if (zona) {
+    // vista satelital de la zona: más cerca cuanto más precisa es la ubicación
+    const zoom = { direccion: 17, distrito: 14, provincia: 11, departamento: 8 }[r.geo_precision] ?? 13;
+    const [w, hh] = clase === 'foto' ? [400, 300] : [1000, 380];
+    const pin = r.geo_precision === 'direccion' ? `pin-l+c8372d(${r.lon},${r.lat})/` : '';
+    const img = h('img', { src: `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/static/${pin}${r.lon},${r.lat},${zoom},0/${w}x${hh}@2x?access_token=${config.mapboxToken}&logo=false`,
+      alt: `Vista satelital de ${lugar(r)}`, loading: 'lazy', decoding: 'async' });
+    img.addEventListener('error', () => img.replaceWith(ilustracion(r.tipo_bien, r.id, false, ajuste)));
+    caja.append(img, h('span', { class: 'zona', title: r.geo_precision === 'direccion' ? 'Ubicación aproximada según la dirección del aviso' : 'Vista general del distrito o provincia, no del inmueble' },
+      r.geo_precision === 'direccion' ? 'Vista de la zona' : `Vista de ${nombrePropio(r.distrito || r.provincia || r.departamento || 'la zona')}`),
+      h('span', { class: 'creditos' }, '© Mapbox © OpenStreetMap'));
+  } else if (r.imagen_url) {
     const img = h('img', { src: r.imagen_url, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
     img.addEventListener('error', () => img.replaceWith(ilustracion(r.tipo_bien, r.id, false, ajuste)));
     caja.append(img);

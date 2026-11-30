@@ -28,6 +28,7 @@
         </select>
         <button id="correr">Correr ahora</button>
       </div>
+      <p style="margin-top:10px"><button id="geo" class="sec">Ubicar remates en el mapa (40 por vez)</button></p>
       <pre id="salida" class="caja" style="white-space:pre-wrap;max-height:300px;overflow:auto;margin-top:10px"></pre>
 
       <h2>Procesar un boletín o PDF a mano</h2>
@@ -119,6 +120,11 @@
         $('#salida').textContent = r.resumen.map((x) => `${x.fuente}: ${x.encontrados} encontrados, ${x.nuevos} nuevos, ${x.rebajas} rebajas${x.error ? ` – ERROR: ${x.error}` : ''}`).join('\n') + `\n\nAvisos enviados: ${r.avisos}\n\n` + r.log.join('\n');
         cargar();
       } catch (e) { $('#salida').textContent = 'Error: ' + e.message; }
+    };
+    $('#geo').onclick = async () => {
+      $('#salida').textContent = 'Ubicando… (1 por segundo, tarda cerca de un minuto)';
+      try { const r = await api('/api/admin/geo', { method: 'POST' }); $('#salida').textContent = `Ubicados: ${r.ubicados}\n` + r.log.join('\n'); }
+      catch (e) { $('#salida').textContent = 'Error: ' + e.message; }
     };
     $('#procesar').onclick = async () => {
       try { const r = await api('/api/admin/boletin', { method: 'POST', body: { url: $('#boletin').value } }); alert(`${r.avisos} avisos, ${r.guardados} fichas guardadas`); cargar(); }
