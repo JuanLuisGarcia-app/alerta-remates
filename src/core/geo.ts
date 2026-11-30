@@ -8,7 +8,7 @@ import { limpiar } from './normalize';
  * Se intenta de lo más preciso (dirección) a lo más general (departamento).
  */
 export type Precision = 'direccion' | 'distrito' | 'provincia' | 'departamento';
-interface Fila { id: string; direccion: string | null; distrito: string | null; provincia: string | null; departamento: string | null; titulo: string }
+interface Fila { id: string; direccion: string | null; distrito: string | null; provincia: string | null; departamento: string | null; titulo: string; entidad?: string | null }
 
 export function consultas(r: Fila): [string, Precision][] {
   const lugar = (...p: (string | null)[]) => p.filter(Boolean).map((x) => limpiar(x!)).filter((x, i, a) => a.indexOf(x) === i).join(', ');
@@ -18,6 +18,11 @@ export function consultas(r: Fila): [string, Precision][] {
   if (r.distrito) out.push([lugar(r.distrito, r.provincia, r.departamento), 'distrito']);
   if (r.provincia) out.push([lugar(r.provincia, r.departamento), 'provincia']);
   if (r.departamento) out.push([r.departamento, 'departamento']);
+  // remates de REMAJU sin detalle: solo se sabe la sede del juzgado ("… – YURIMAGUAS"); vista amplia de esa ciudad
+  if (!out.length) {
+    const sede = (r.entidad ?? r.titulo).match(/[–-]\s*([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ .]{2,40})\s*$/)?.[1];
+    if (sede) out.push([`${limpiar(sede)}, Perú`, 'provincia']);
+  }
   return out;
 }
 
@@ -32,7 +37,7 @@ export function limpiarDireccion(d: string | null): string | null {
 }
 
 export async function geocodificarPendientes(sb: SupabaseClient, ua: string, maximo = 40, log: (m: string) => void = () => {}): Promise<number> {
-  const filas = ok(await sb.from('remates').select('id, direccion, distrito, provincia, departamento, titulo')
+  const filas = ok(await sb.from('remates').select('id, direccion, distrito, provincia, departamento, titulo, entidad')
     .eq('estado', 'vigente').eq('revisado', true).is('lat', null).is('geo_intento', null)
     .order('creado_en', { ascending: false }).limit(maximo)) as Fila[];
   let ubicados = 0;

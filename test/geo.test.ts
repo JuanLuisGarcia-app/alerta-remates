@@ -8,3 +8,8 @@ test('dirección limpia y consultas de lo preciso a lo general', () => {
   expect(q.map((x) => x[1])).toEqual(['direccion', 'distrito', 'provincia', 'departamento']);
   expect(q[1][0]).toBe('SUNAMPE, CHINCHA, ICA');
 });
+
+test('sin ubicación: la sede del juzgado', () => {
+  const q = consultas({ id: 'y', titulo: 'Remate judicial de inmueble (simple) – YURIMAGUAS', entidad: 'Corte Superior de Justicia – YURIMAGUAS', direccion: null, distrito: null, provincia: null, departamento: null });
+  expect(q).toEqual([['YURIMAGUAS, Perú', 'provincia']]);
+});

@@ -103,7 +103,7 @@ function foto(r, clase = 'foto') {
       alt: `Vista satelital de ${lugar(r)}`, loading: 'lazy', decoding: 'async' });
     img.addEventListener('error', () => img.replaceWith(ilustracion(r.tipo_bien, r.id, false, ajuste)));
     caja.append(img, h('span', { class: 'zona', title: r.geo_precision === 'direccion' ? 'Ubicación aproximada según la dirección del aviso' : 'Vista general del distrito o provincia, no del inmueble' },
-      r.geo_precision === 'direccion' ? 'Vista de la zona' : `Vista de ${nombrePropio(r.distrito || r.provincia || r.departamento || 'la zona')}`),
+      r.geo_precision === 'direccion' ? 'Vista de la zona' : `Vista de ${nombrePropio(r.distrito || r.provincia || r.departamento || (r.titulo.match(/[–-]\s*([^–-]+)$/)?.[1] ?? 'la zona'))}`),
       h('span', { class: 'creditos' }, '© Mapbox © OpenStreetMap'));
   } else if (r.imagen_url) {
     const img = h('img', { src: r.imagen_url, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
