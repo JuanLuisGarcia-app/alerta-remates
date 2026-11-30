@@ -19,3 +19,18 @@ test('tarjeta con foto', () => {
   const html = '<div class="item-wrap x"><div class="listing-thumb"><a href="#"><img fetchpriority="high" src="https://propiedadesenremate.pe/wp-content/uploads/2-8-584x438.jpg" /></a></div><h2 class="item-title mb-2"><a href="https://propiedadesenremate.pe/propiedad/ic-1-1/">Se Vende Casa en X &#8211; IC-1-1</a></h2><span class="price">S/200,000</span><address class="item-address"><span>A, B, Lima, Perú</span></address>';
   expect(tarjetaAdjudicado(html.split(/<div class="item-wrap\b/)[1])!.imagen_url).toBe('https://propiedadesenremate.pe/wp-content/uploads/2-8-584x438.jpg');
 });
+
+test('lotes del Remate de Aduanas', async () => {
+  const { parseListadoAduanas, categoriasAduanas } = await import('../src/fuentes/sunat-aduanas');
+  const html = `<a href='JavaScript:GoCategoria( 1, "006")'>x</a><font face=verdana size=2><b><a href='JavaScript:GoProducto(2026, "118", "000332")'>ROLLOS DE TELA</a></b></font><font>...</font>
+  <a href='JavaScript:GoProducto(2026, "118", "000332")'><img src='Remate?accion=visualizarImagen&stCodClave=1182026000332'></a>
+  <font size=1>Precio Base D&oacute;lares (*) :&nbsp;</font> US$35591 (S/.123323 al T.C 3.465) Cantidad de ofertas:&nbsp; 0 Tiempo restante:&nbsp; 0 dias 13 horas 24 minutos
+  <a href='JavaScript:GoProducto(2026, "974", "000044")'>ECOENVASES PARA ALIMENTOS C/TAPA</a> US$100 Tiempo restante: 2 dias 0 horas 0 minutos`;
+  const lotes = parseListadoAduanas(html, new Date('2026-11-30T06:00:00Z'));
+  expect(lotes).toHaveLength(2);
+  expect(lotes[0]).toMatchObject({ clave_externa: '118-2026-000332', titulo: 'Rollos de tela', precio_base: 123323, moneda: 'PEN', departamento: 'CALLAO' });
+  expect(lotes[0].fecha_remate).toBe('2026-11-30T19:24:00.000Z');
+  expect(lotes[0].imagen_url).toContain('stCodClave=1182026000332');
+  expect(lotes[1]).toMatchObject({ precio_base: 100, moneda: 'USD' });
+  expect(categoriasAduanas(html)).toEqual(['006']);
+});

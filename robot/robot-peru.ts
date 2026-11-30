@@ -17,10 +17,11 @@ import { parseDetalleRemaju, parsePortada } from '../src/fuentes/remaju';
 import type { RemateNuevo } from '../src/core/types';
 import { satLima } from '../src/fuentes/sat-lima';
 import { tarjetaAdjudicado } from '../src/fuentes/bbva-adjudicados';
+import { ADUANAS_BASE, ADUANAS_INICIO, categoriasAduanas, parseListadoAduanas } from '../src/fuentes/sunat-aduanas';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
-const VERSION = '16';
+const VERSION = '17';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
@@ -92,6 +93,14 @@ async function main() {
       const error = (e as Error).message.slice(0, 300);
       console.log(`el_peruano: ERROR ${error}`);
       await app('/api/robot/remates', { fuente: 'el_peruano', items: [], error }).catch(() => {});
+    }
+  }
+
+  if ((tareas.fuentes ?? []).includes('sunat_aduanas')) {
+    try { await remateAduanas(); } catch (e) {
+      const error = (e as Error).message.slice(0, 300);
+      console.log(`sunat_aduanas: ERROR ${error}`);
+      await app('/api/robot/remates', { fuente: 'sunat_aduanas', items: [], error }).catch(() => {});
     }
   }
 
@@ -433,5 +442,34 @@ async function adjudicadosBbva() {
   console.log('bbva_adjudicados:', r);
 }
 
+
+/** SUNAT – Remate de Aduanas: portada y cada categoría (el sitio usa latin-1 y formularios POST). */
+async function remateAduanas() {
+  const latin = async (r: Response) => new TextDecoder('windows-1252').decode(await r.arrayBuffer());
+  const r0 = await traer(ADUANAS_INICIO);
+  const cookies = (r0.headers.getSetCookie?.() ?? []).map((c) => c.split(';')[0]).join('; ');
+  const portada = await latin(r0);
+  const lotes = new Map(parseListadoAduanas(portada).map((l) => [l.clave_externa, l]));
+  const cats = categoriasAduanas(portada);
+  let todasOk = true;
+  for (const [i, cat] of cats.slice(0, 12).entries()) {
+    try {
+      const r = await traer(`${ADUANAS_BASE}RMCategoria`, {
+        method: 'POST', body: new URLSearchParams({ pnivel: '1', pcat: cat }),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Referer: ADUANAS_INICIO, ...(cookies ? { Cookie: cookies } : {}) },
+      });
+      const html = await latin(r);
+      if (i === 0) await app('/api/robot/muestra', { url: `aduanas-categoria-${cat}`, status: r.status, contenido: html.slice(0, 300_000) }).catch(() => {});
+      const nuevos = parseListadoAduanas(html);
+      for (const l of nuevos) lotes.set(l.clave_externa, l);
+      console.log(`sunat_aduanas: categoría ${cat}: ${nuevos.length} lotes`);
+    } catch (e) { todasOk = false; console.log(`sunat_aduanas: categoría ${cat}: ${(e as Error).message}`); }
+  }
+  const items = [...lotes.values()];
+  console.log(`sunat_aduanas: ${items.length} lotes en total`);
+  if (!items.length) throw new Error('no se encontraron lotes en el Remate de Aduanas');
+  const r = await app('/api/robot/remates', { fuente: 'sunat_aduanas', items, lista_completa: todasOk && cats.length > 0 });
+  console.log('sunat_aduanas:', r);
+}
 
 main().catch((e) => { console.error(e); process.exit(1); });
