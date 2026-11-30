@@ -1,5 +1,5 @@
 import { absoluta, doc, paresEtiquetaValor, textoDe, valor } from '../core/html';
-import { detectarConvocatoria, limpiar, parseFecha, parsePrecio, sinTildes } from '../core/normalize';
+import { detectarConvocatoria, detectarTipo, limpiar, parseFecha, parsePrecio, sinTildes } from '../core/normalize';
 import type { Ctx, Recolector, RemateNuevo } from '../core/types';
 
 const BASE = 'https://rematestributarios.sunat.gob.pe';
@@ -58,7 +58,8 @@ export function parseDetalle(html: string, id: string): RemateNuevo {
     clave_externa: id,
     titulo,
     direccion: titulo,
-    tipo_bien: /veh[ií]culo/i.test(categoria) ? 'vehiculo' : /mercader/i.test(categoria) ? 'mercaderia' : undefined,
+    // la categoría de SUNAT es amplia ("Mercadería variada" incluye tractores): manda el título si dice algo
+    tipo_bien: detectarTipo(titulo) !== 'otro' ? undefined : /veh[ií]culo/i.test(categoria) ? 'vehiculo' : /mercader/i.test(categoria) ? 'mercaderia' : undefined,
     departamento: (valor(pares, 'dependencia') ?? '').toUpperCase() || null,
     precio_base: base.valor,
     precio_tasacion: tas.valor,

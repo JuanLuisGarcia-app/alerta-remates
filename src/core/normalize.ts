@@ -184,8 +184,11 @@ export function completar(r: RemateNuevo): RemateNuevo & { tipo_bien: TipoBien }
   const base = `${r.titulo} ${r.direccion ?? ''} ${r.texto_original ?? ''}`;
   const tipo = r.tipo_bien ?? detectarTipo(`${r.titulo} ${r.texto_original ?? ''}`);
   const ub = (r.departamento && r.provincia) ? null : detectarUbicacion(`${r.direccion ?? ''} ${r.titulo}`);
+  // un precio base mayor que la tasación casi siempre es un error de lectura (ej. "19632229" por 19,632.29)
+  const baseDudosa = r.precio_base != null && r.precio_tasacion != null && r.precio_base > r.precio_tasacion * 1.2;
   return {
     ...r,
+    precio_base: baseDudosa ? null : r.precio_base,
     titulo: limpiar(r.titulo).slice(0, 300),
     tipo_bien: tipo,
     departamento: r.departamento ?? ub?.departamento ?? null,

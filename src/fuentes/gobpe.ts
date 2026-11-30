@@ -92,7 +92,7 @@ export async function bienesDeNota(
   // con IA, además, cada bien con precio y descripción concreta
   const { bienes, metodo } = await extraerBienes(`${titulo}\n${cuerpo}`, ctx.ai);
   const concretos = metodo === 'ia'
-    ? bienes.filter((b) => (b.precio_base ?? 0) > 0 && b.titulo.split(/\s+/).length >= 3)
+    ? bienes.filter((b) => (b.precio_base ?? 0) >= 500 && b.titulo.split(/\s+/).length >= 3)
     : [];
   return [aviso, ...concretos.map((b, i) => ({
     ...b, fuente_id: fuente, clave_externa: `${notaId}-${i}`, entidad: b.entidad ?? entidad,
