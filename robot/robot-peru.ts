@@ -14,7 +14,7 @@ import { parseDetalleRemaju, parsePortada } from '../src/fuentes/remaju';
 import type { RemateNuevo } from '../src/core/types';
 import { satLima } from '../src/fuentes/sat-lima';
 
-const VERSION = '6';
+const VERSION = '7';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
@@ -126,9 +126,19 @@ async function main() {
   for (const url of tareas.muestras ?? []) {
     try {
       const r = await traer(url);
-      const contenido = (await r.text()).slice(0, 400_000);
-      await app('/api/robot/muestra', { url, status: r.status, contenido });
+      const html = await r.text();
+      await app('/api/robot/muestra', { url, status: r.status, contenido: html.slice(0, 400_000) });
       console.log(`muestra ${url}: ${r.status}`);
+      // para páginas que cargan su lista con JavaScript: se guardan también sus scripts propios
+      if (/elperuano\.pe/.test(url)) {
+        const srcs = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => new URL(m[1].replace(/&amp;/g, '&'), url).toString())
+          .filter((u) => new URL(u).host === new URL(url).host && !/jquery|bootstrap|modernizr|analytics|gtm/i.test(u)).slice(0, 6);
+        for (const src of srcs) {
+          const rs = await traer(src);
+          await app('/api/robot/muestra', { url: src, status: rs.status, contenido: (await rs.text()).slice(0, 200_000) });
+          console.log(`muestra ${src}: ${rs.status}`);
+        }
+      }
     } catch (e) {
       await app('/api/robot/muestra', { url, status: 0, contenido: (e as Error).message }).catch(() => {});
     }
