@@ -15,7 +15,7 @@ import type { RemateNuevo } from '../src/core/types';
 import { satLima } from '../src/fuentes/sat-lima';
 import { extractText, getDocumentProxy } from 'unpdf';
 
-const VERSION = '9';
+const VERSION = '10';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
@@ -322,13 +322,19 @@ async function boletinOficial() {
     throw new Error(visores.length ? 'no se encontró el PDF dentro del visor del Boletín Oficial' : 'la lista del Boletín Oficial llegó vacía');
   }
   const avisos: { codigo: string; texto: string; url: string | null }[] = [];
+  const diag: string[] = [];
   for (const url of pdfs) {
     try {
       const r = await traer(url);
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      diag.push(`${url} → HTTP ${r.status}, ${bytes.length} bytes, tipo ${r.headers.get('content-type')}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const doc = await getDocumentProxy(new Uint8Array(await r.arrayBuffer()));
+      const doc = await getDocumentProxy(bytes);
       const { text } = await extractText(doc, { mergePages: true });
       const texto = String(text).replace(/\s+/g, ' ');
+      const codigos = texto.match(/\b\d{3}-\d{7}-\d\b/g) ?? [];
+      const pos = texto.search(/REMATE/);
+      diag.push(`  texto ${texto.length} caracteres, ${codigos.length} códigos (${codigos.slice(0, 3).join(', ')}), 'remate' x${(texto.match(/remate/gi) ?? []).length}\n  inicio: ${texto.slice(0, 800)}\n  remate: ${pos >= 0 ? texto.slice(Math.max(0, pos - 1500), pos + 2500) : '-'}`);
       // cada aviso termina con su código de publicación
       const partes = texto.split(/(\b\d{3}-\d{7}-\d\b)/);
       let n = 0;
@@ -341,8 +347,10 @@ async function boletinOficial() {
       console.log(`boletín ${url.split('/').pop()}: ${n} avisos de remate`);
     } catch (e) {
       console.log(`boletín: no se pudo leer ${url.split('/').pop()}: ${(e as Error).message}`);
+      diag.push(`  ERROR ${(e as Error).message}`);
     }
   }
+  await app('/api/robot/muestra', { url: 'elperuano-bo-diagnostico', status: 200, contenido: diag.join('\n').slice(0, 300_000) }).catch(() => {});
   let guardados = 0;
   for (let i = 0; i < avisos.length; i += 8) {
     const r = await app('/api/robot/avisos', { fuente: 'el_peruano', avisos: avisos.slice(i, i + 8), fin: i + 8 >= avisos.length });
