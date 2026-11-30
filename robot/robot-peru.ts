@@ -20,7 +20,7 @@ import { tarjetaAdjudicado } from '../src/fuentes/bbva-adjudicados';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
-const VERSION = '15';
+const VERSION = '16';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
@@ -218,12 +218,34 @@ async function remajuConDetalle(yaTienen: Set<string>): Promise<RemateNuevo[]> {
       const { descripcion: _d, ...resto } = det;
       Object.assign(it, Object.fromEntries(Object.entries(resto).filter(([, v]) => v != null && v !== '')));
       hechos++;
+      // fotos del inmueble: REMAJU las carga en la pestaña "Inmuebles". Solo en el primer remate de la
+      // corrida se pide esa pestaña y se guarda para aprender su formato (1 pedido extra por corrida).
+      if (hechos === 1) await muestraFotosRemaju(pagina, new URL(destino, INDEX).toString(), cookies).catch(() => {});
     } catch (e) {
       console.log(`remaju: no se pudo leer el detalle de ${it.clave_externa}: ${(e as Error).message}`);
     }
   }
   console.log(`remaju: ${hechos} detalles leídos`);
   return items;
+}
+
+async function muestraFotosRemaju(pagina: string, urlPagina: string, cookies: string) {
+  const accion = pagina.match(/<form id="formDetalleRemate"[^>]*action="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&');
+  const viewState = pagina.match(/name="javax\.faces\.ViewState"[^>]*value="([^"]+)"/)?.[1];
+  if (!accion || !viewState) return;
+  await dormir(PAUSA_REMAJU_MS);
+  const tab = 'formDetalleRemate:tvResumen';
+  const cuerpo = new URLSearchParams({
+    'javax.faces.partial.ajax': 'true', 'javax.faces.source': tab, 'javax.faces.partial.execute': tab, 'javax.faces.partial.render': tab,
+    'javax.faces.behavior.event': 'tabChange', 'javax.faces.partial.event': 'tabChange',
+    [`${tab}_contentLoad`]: 'true', [`${tab}_newTab`]: `${tab}:tbInmuebles`, [`${tab}_tabindex`]: '1',
+    formDetalleRemate: 'formDetalleRemate', 'javax.faces.ViewState': viewState,
+  });
+  const r = await traer(new URL(accion, urlPagina).toString(), {
+    method: 'POST', body: cuerpo,
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'Faces-Request': 'partial/ajax', 'X-Requested-With': 'XMLHttpRequest', Cookie: cookies, Referer: urlPagina },
+  });
+  await app('/api/robot/muestra', { url: 'remaju-pestana-inmuebles', status: r.status, contenido: (await r.text()).slice(0, 200_000) });
 }
 
 /**
@@ -406,6 +428,7 @@ async function adjudicadosBbva() {
   }
   console.log(`bbva_adjudicados: ${items.length} propiedades`);
   if (!items.length) throw new Error('la lista de propiedadesenremate.pe llegó sin propiedades');
+  console.log(`bbva_adjudicados: ${items.filter((i) => i.imagen_url).length} con foto`);
   const r = await app('/api/robot/remates', { fuente: 'bbva_adjudicados', items, lista_completa: completa });
   console.log('bbva_adjudicados:', r);
 }
