@@ -14,7 +14,7 @@ import { parseDetalleRemaju, parsePortada } from '../src/fuentes/remaju';
 import type { RemateNuevo } from '../src/core/types';
 import { satLima } from '../src/fuentes/sat-lima';
 
-const VERSION = '3';
+const VERSION = '4';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
@@ -77,6 +77,14 @@ async function main() {
       const error = (e as Error).message.slice(0, 300);
       console.log(`remaju: ERROR ${error}`);
       await app('/api/robot/remates', { fuente: 'remaju', items: [], error }).catch(() => {});
+    }
+  }
+
+  if ((tareas.fuentes ?? []).includes('el_peruano')) {
+    try { await elPeruanoRemates(); } catch (e) {
+      const error = (e as Error).message.slice(0, 300);
+      console.log(`el_peruano: ERROR ${error}`);
+      await app('/api/robot/remates', { fuente: 'el_peruano', items: [], error }).catch(() => {});
     }
   }
 
@@ -160,6 +168,53 @@ async function remajuConDetalle(yaTienen: Set<string>): Promise<RemateNuevo[]> {
   }
   console.log(`remaju: ${hechos} detalles leídos`);
   return items;
+}
+
+/**
+ * El Peruano – sección Remates Judiciales (diariooficial.elperuano.pe/RematesJudiciales).
+ * La página pide la lista con un formulario por año, mes y día. Se consultan los
+ * últimos días; cada aviso se manda a la app, que lo lee con IA.
+ */
+async function elPeruanoRemates() {
+  const BASE = 'https://diariooficial.elperuano.pe';
+  const DIAS = 4;
+  const avisos: { codigo: string; texto: string; url: string | null }[] = [];
+  for (let i = 0; i < DIAS; i++) {
+    const f = new Date(Date.now() - 5 * 3600e3 - i * 864e5); // fecha de Lima
+    const [y, m, d] = [f.getUTCFullYear(), String(f.getUTCMonth() + 1).padStart(2, '0'), String(f.getUTCDate())];
+    const r = await traer(`${BASE}/RematesJudiciales/Filtro?Length=0`, {
+      method: 'POST',
+      body: new URLSearchParams({ ddwANO: String(y), ddwMES: m, ddwDIA: d, 'X-Requested-With': 'XMLHttpRequest' }),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' },
+    });
+    const html = await r.text();
+    if (i === 0) await app('/api/robot/muestra', { url: `elperuano-filtro-${y}${m}${d}`, status: r.status, contenido: html.slice(0, 400_000) }).catch(() => {});
+    const articulos = [...html.matchAll(/<article[\s\S]*?<\/article>/g)].map((a) => a[0]);
+    console.log(`el_peruano ${y}-${m}-${d}: ${articulos.length} avisos`);
+    for (const art of articulos) {
+      const enlace = art.match(/href="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&') ?? null;
+      const url = enlace ? new URL(enlace, BASE).toString() : null;
+      let texto = art.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+      // si la tarjeta trae solo el título, se abre el aviso completo
+      if (texto.length < 400 && url && !/\.pdf($|\?)/i.test(url)) {
+        try {
+          const r2 = await traer(url);
+          const t2 = (await r2.text()).replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+          if (t2.length > texto.length) texto = t2.slice(0, 12000);
+        } catch { /* nos quedamos con la tarjeta */ }
+      }
+      const codigo = texto.match(/\b\d{3}-\d{7}-\d\b/)?.[0] ?? url ?? texto.slice(0, 120);
+      avisos.push({ codigo, texto, url });
+    }
+  }
+  // se mandan por partes para que la app los lea con IA sin pasar sus límites
+  let guardados = 0;
+  for (let i = 0; i < avisos.length; i += 15) {
+    const r = await app('/api/robot/avisos', { fuente: 'el_peruano', avisos: avisos.slice(i, i + 15), fin: i + 15 >= avisos.length });
+    guardados += Number(r.guardados ?? 0);
+  }
+  if (!avisos.length) await app('/api/robot/avisos', { fuente: 'el_peruano', avisos: [], fin: true });
+  console.log(`el_peruano: ${avisos.length} avisos, ${guardados} fichas`);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

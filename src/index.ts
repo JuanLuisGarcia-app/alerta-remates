@@ -213,6 +213,32 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
       ctxW.waitUntil(cruzar(sb, nuevos, rebajas).then((a) => avisarInmediatos(env, a)));
       return json({ ok: true, nuevos: nuevos.length, rebajas: rebajas.length });
     }
+    if (m === 'POST' && ruta === '/api/robot/avisos') {
+      // avisos de texto (El Peruano): la app los lee con IA y guarda las fichas
+      const b = await req.json<{ fuente: string; avisos: { codigo: string; texto: string; url: string | null }[]; fin?: boolean }>();
+      const fuente = ok(await sb.from('fuentes').select('id').eq('id', b.fuente).eq('via', 'robot_peru').maybeSingle());
+      if (!fuente) return error('Fuente no asignada al robot', 400);
+      const ai = env.AI;
+      const nuevos: string[] = []; const rebajas: string[] = []; let guardados = 0;
+      for (const a of (b.avisos ?? []).slice(0, 20)) {
+        if (!a?.texto || !/remat|subasta/i.test(a.texto)) continue;
+        const { bienes } = await extraerBienes(a.texto, ai);
+        for (const [i, bien] of bienes.entries()) {
+          // un aviso oficial con precio, lugar y fecha se publica directo; si falta algo, queda por revisar
+          const completo = bien.precio_base != null && Boolean(bien.departamento) && Boolean(bien.fecha_remate);
+          const g = await guardarRemate(sb, {
+            ...bien, fuente_id: b.fuente, clave_externa: `${a.codigo}-${i}`, url_fuente: a.url ?? 'https://diariooficial.elperuano.pe/RematesJudiciales',
+            modalidad: bien.modalidad ?? 'Judicial', revisado: completo, confianza: completo ? 0.8 : 0.6,
+          });
+          guardados++;
+          if (g.cambio === 'nuevo' && completo) nuevos.push(g.id);
+          if (g.cambio === 'rebaja') rebajas.push(g.id);
+        }
+      }
+      if (b.fin) ok(await sb.from('fuentes').update({ ultima_corrida: new Date().toISOString(), ultimo_estado: 'ok' }).eq('id', b.fuente));
+      ctxW.waitUntil(cruzar(sb, nuevos, rebajas).then((x) => avisarInmediatos(env, x)));
+      return json({ ok: true, guardados });
+    }
     if (m === 'POST' && ruta === '/api/robot/muestra') {
       const b = await req.json<{ url: string; status: number; contenido: string }>();
       ok(await sb.from('robot_muestras').upsert({ url: String(b.url).slice(0, 500), pendiente: false, status: b.status, contenido: String(b.contenido ?? '').slice(0, 400_000), actualizado: new Date().toISOString() }));
