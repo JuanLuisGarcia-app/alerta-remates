@@ -36,8 +36,8 @@ export function crearCtx(env: Env, log: string[] = []): Ctx {
   };
 }
 
-const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
-  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+const json = (data: unknown, status = 200, extra: Record<string, string> = {}) => new Response(JSON.stringify(data), {
+  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra },
 });
 const error = (msg: string, status = 400) => json({ error: msg }, status);
 
@@ -65,7 +65,7 @@ const planVigente = (u: { plan: string; plan_vence: string | null }) =>
 const aLista = (v: unknown): string[] => Array.isArray(v) ? v.map(String).filter(Boolean)
   : typeof v === 'string' && v ? v.split(',').map((s) => s.trim()).filter(Boolean) : [];
 
-const COLUMNAS_LISTA = 'id, fuente_id, titulo, tipo_bien, categoria, departamento, provincia, distrito, precio_base, precio_tasacion, moneda, convocatoria, fecha_remate, fecha_limite_inscripcion, modalidad, entidad, area_m2, confianza, creado_en';
+const COLUMNAS_LISTA = 'id, fuente_id, titulo, tipo_bien, categoria, departamento, provincia, distrito, precio_base, precio_tasacion, moneda, convocatoria, fecha_remate, fecha_limite_inscripcion, modalidad, entidad, area_m2, confianza, creado_en, imagen_url';
 
 async function buscar(sb: SupabaseClient, p: URLSearchParams) {
   let q = sb.from('remates').select(COLUMNAS_LISTA, { count: 'exact' }).eq('estado', 'vigente').eq('revisado', true);
@@ -102,6 +102,12 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
 
   // ---------- públicas ----------
   if (m === 'GET' && ruta === '/api/remates') return json(await buscar(sb, url.searchParams));
+  if (m === 'GET' && ruta === '/api/portada') {
+    // números de la portada: cuántos remates vigentes hay, por tipo y por departamento
+    const filas = ok(await sb.from('remates').select('tipo_bien, departamento').eq('estado', 'vigente').eq('revisado', true).limit(10000)) as { tipo_bien: string; departamento: string | null }[];
+    const contar = (k: 'tipo_bien' | 'departamento') => filas.reduce<Record<string, number>>((a, f) => { const v = f[k]; if (v) a[v] = (a[v] ?? 0) + 1; return a; }, {});
+    return json({ total: filas.length, por_tipo: contar('tipo_bien'), por_departamento: contar('departamento') }, 200, { 'Cache-Control': 'public, max-age=300' });
+  }
 
   const det = ruta.match(/^\/api\/remates\/([\w-]+)$/);
   if (m === 'GET' && det) {

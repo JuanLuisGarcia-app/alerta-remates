@@ -14,3 +14,8 @@ test('tarjeta de propiedadesenremate.pe', () => {
   expect(it.tipo_bien).toBe('departamento');
   expect(it.revisado).toBe(true);
 });
+
+test('tarjeta con foto', () => {
+  const html = '<div class="item-wrap x"><div class="listing-thumb"><a href="#"><img fetchpriority="high" src="https://propiedadesenremate.pe/wp-content/uploads/2-8-584x438.jpg" /></a></div><h2 class="item-title mb-2"><a href="https://propiedadesenremate.pe/propiedad/ic-1-1/">Se Vende Casa en X &#8211; IC-1-1</a></h2><span class="price">S/200,000</span><address class="item-address"><span>A, B, Lima, Perú</span></address>';
+  expect(tarjetaAdjudicado(html.split(/<div class="item-wrap\b/)[1])!.imagen_url).toBe('https://propiedadesenremate.pe/wp-content/uploads/2-8-584x438.jpg');
+});

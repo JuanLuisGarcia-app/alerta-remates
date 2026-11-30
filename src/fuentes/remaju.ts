@@ -59,7 +59,7 @@ function ficha(clave: string, tipo: string, sede: string, fechaTxt: string, conv
     fuente_id: 'remaju',
     clave_externa: clave,
     titulo: `Remate judicial de inmueble (${tipo.toLowerCase()}) – ${sede}`,
-    tipo_bien: 'otro',
+    // el tipo se deduce del título (o de la descripción, cuando llega el detalle)
     departamento: ub.departamento,
     fecha_limite_inscripcion: parseFecha(fechaTxt),
     modalidad: 'Electrónico (REMAJU)',

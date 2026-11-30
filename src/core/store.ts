@@ -32,6 +32,10 @@ export function filaRemate(entrada: RemateNuevo) {
 export async function guardarRemate(sb: SupabaseClient, entrada: RemateNuevo): Promise<ResultadoGuardar> {
   const fila = filaRemate(entrada);
   const cambio = ok(await sb.rpc('guardar_remate', { r: fila })) as Cambio;
+  // la foto va aparte (guardar_remate no la conoce); solo direcciones https
+  if (entrada.imagen_url && /^https:\/\//.test(entrada.imagen_url)) {
+    ok(await sb.from('remates').update({ imagen_url: entrada.imagen_url }).eq('id', fila.id));
+  }
   return { id: fila.id, cambio };
 }
 

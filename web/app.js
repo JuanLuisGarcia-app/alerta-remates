@@ -17,7 +17,8 @@ const TIPOS = { casa: 'Casa', departamento: 'Departamento', terreno: 'Terreno', 
 const DEPARTAMENTOS = ['AMAZONAS','ANCASH','APURIMAC','AREQUIPA','AYACUCHO','CAJAMARCA','CALLAO','CUSCO','HUANCAVELICA','HUANUCO','ICA','JUNIN',
   'LA LIBERTAD','LAMBAYEQUE','LIMA','LORETO','MADRE DE DIOS','MOQUEGUA','PASCO','PIURA','PUNO','SAN MARTIN','TACNA','TUMBES','UCAYALI'];
 const FUENTES = { remaju: 'Poder Judicial', sunat_tributos: 'SUNAT', sunat_aduanas: 'Aduanas', pronabi: 'PRONABI', sbn: 'SBN', indecopi: 'Indecopi',
-  sat_lima: 'SAT Lima', bbva: 'BBVA', bancos_otros: 'Banco / caja', el_peruano: 'El Peruano', aportes: 'Aporte verificado' };
+  sat_lima: 'SAT Lima', bbva: 'BBVA', bancos_otros: 'Banco / caja', el_peruano: 'El Peruano', aportes: 'Aporte verificado',
+  estado_otros: 'Entidad del Estado', bbva_adjudicados: 'BBVA adjudicado' };
 const NIVEL = { facil: ['Fácil', 'verde'], medio: ['Medio', 'ambar'], dificil: ['Difícil', 'rojo'] };
 
 // ---------- utilidades ----------
@@ -37,8 +38,16 @@ const soles = (n, moneda = 'PEN') => n == null ? 'Precio por confirmar'
   : `${moneda === 'USD' ? 'US$' : 'S/'} ${Number(n).toLocaleString('es-PE', { maximumFractionDigits: 2 })}`;
 const fecha = (iso) => iso ? new Date(iso).toLocaleDateString('es-PE', { timeZone: 'America/Lima', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : 'Fecha por confirmar';
 const hora = (iso) => iso && !iso.includes('T00:00') ? new Date(iso).toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit' }) : '';
-const lugar = (r) => [r.distrito, r.provincia, r.departamento].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ') || 'Ubicación por confirmar';
+const nombrePropio = (v) => v.toLowerCase().replace(/(^|[\s-])([a-záéíóúñ])/g, (_, a, b) => a + b.toUpperCase());
+const lugar = (r) => [r.distrito, r.provincia, r.departamento].filter(Boolean).map(nombrePropio).filter((v, i, a) => a.indexOf(v) === i).join(', ') || 'Ubicación por confirmar';
 const token = () => sesion?.access_token ?? null;
+/** Los avisos judiciales vienen en MAYÚSCULAS: se pasan a oración y se quita el relleno inicial. */
+const tituloBonito = (t = '') => {
+  let x = t.trim();
+  if (x.replace(/[^A-ZÁÉÍÓÚÑ]/g, '').length > x.replace(/[^a-záéíóúñ]/g, '').length * 2) x = x.toLowerCase();
+  x = x.replace(/^(n?mueble|inmueble)\s+(ubicado|constituido por|denominado)\s+(en\s+)?(el\s+|la\s+)?/i, '').replace(/^(el|la)\s+/i, '');
+  return x.charAt(0).toUpperCase() + x.slice(1);
+};
 
 async function api(ruta, opts = {}) {
   const headers = { ...(opts.body && !(opts.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}), ...(token() ? { Authorization: `Bearer ${token()}` } : {}) };
@@ -52,60 +61,173 @@ const mensaje = (texto, error = false) => h('div', { class: `aviso${error ? ' er
 const opciones = (obj, vacio) => [h('option', { value: '' }, vacio), ...Object.entries(obj).map(([v, t]) => h('option', { value: v }, t))];
 const depOpciones = (vacio) => [h('option', { value: '' }, vacio), ...DEPARTAMENTOS.map((d) => h('option', { value: d }, d[0] + d.slice(1).toLowerCase()))];
 
+
+// ---------- ilustraciones (cuando el remate no trae foto) ----------
+const FONDOS = ['#d7e6e1', '#ece4cc', '#dfe4ee', '#f0ddd8', '#e1ead2'];
+const semilla = (s = '') => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+const T = '#0f3b34', L = '#d9a21b', R = '#c8372d', B = '#fff';
+const DIBUJOS = {
+  casa: `<path d="M48 70 80 44l32 26v30H48z" fill="${B}" stroke="${T}" stroke-width="3" stroke-linejoin="round"/><path d="M40 72 80 38l40 34" fill="none" stroke="${R}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><rect x="72" y="78" width="16" height="22" fill="${L}" stroke="${T}" stroke-width="3"/><rect x="56" y="70" width="11" height="10" fill="${T}"/><rect x="93" y="70" width="11" height="10" fill="${T}"/>`,
+  departamento: `<rect x="56" y="22" width="48" height="78" fill="${B}" stroke="${T}" stroke-width="3"/>${[0,1,2,3,4].map((f) => [0,1,2].map((c) => `<rect x="${63 + c * 13}" y="${30 + f * 13}" width="8" height="8" fill="${(f + c) % 3 ? T : L}"/>`).join('')).join('')}<rect x="73" y="88" width="14" height="12" fill="${R}"/>`,
+  terreno: `<path d="M24 92h112" stroke="${T}" stroke-width="3"/><path d="M38 92 52 60h56l14 32z" fill="${L}" opacity=".55" stroke="${T}" stroke-width="3" stroke-linejoin="round"/>${[52,108,38,122].map((x, i) => `<path d="M${x} ${i < 2 ? 60 : 92}v-16" stroke="${T}" stroke-width="3"/>`).join('')}<path d="M80 74V40" stroke="${T}" stroke-width="3"/><path d="M80 40h22l-6 7 6 7H80z" fill="${R}"/>`,
+  local: `<rect x="40" y="48" width="80" height="52" fill="${B}" stroke="${T}" stroke-width="3"/>${[0,1,2,3,4].map((i) => `<path d="M${40 + i * 16} 48h16v10a8 8 0 0 1-16 0z" fill="${i % 2 ? B : R}" stroke="${T}" stroke-width="2"/>`).join('')}<rect x="50" y="70" width="28" height="30" fill="${L}" stroke="${T}" stroke-width="3"/><rect x="86" y="70" width="24" height="16" fill="${T}"/>`,
+  oficina: `<rect x="44" y="30" width="72" height="70" fill="${B}" stroke="${T}" stroke-width="3"/>${[0,1,2,3].map((f) => `<rect x="52" y="${38 + f * 14}" width="56" height="8" fill="${f === 1 ? L : T}"/>`).join('')}<rect x="72" y="92" width="16" height="8" fill="${R}"/>`,
+  estacionamiento: `<rect x="50" y="26" width="34" height="34" rx="6" fill="${T}"/><text x="67" y="52" font-family="sans-serif" font-weight="800" font-size="24" fill="${B}" text-anchor="middle">P</text><path d="M67 60v20" stroke="${T}" stroke-width="3"/>${CARRO(70, 74)}`,
+  vehiculo: CARRO(36, 58, 1.5),
+  maquinaria: `<rect x="40" y="74" width="62" height="18" rx="9" fill="${T}"/><rect x="52" y="52" width="32" height="24" fill="${L}" stroke="${T}" stroke-width="3"/><path d="M84 58l26-20 14 26" fill="none" stroke="${L}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M118 62l10 12h-16z" fill="${T}"/>`,
+};
+function CARRO(x, y, k = 1) {
+  return `<g transform="translate(${x} ${y}) scale(${k})"><path d="M2 22V14l10-2 8-10h22l10 10 8 2v8z" fill="${R}" stroke="${T}" stroke-width="2.5" stroke-linejoin="round"/><path d="M22 4h9v8H15zM34 4h7l7 8H34z" fill="${B}"/><circle cx="16" cy="23" r="6" fill="${T}"/><circle cx="48" cy="23" r="6" fill="${T}"/></g>`;
+}
+DIBUJOS.deposito = `<rect x="46" y="60" width="30" height="30" fill="${L}" stroke="${T}" stroke-width="3"/><rect x="80" y="60" width="30" height="30" fill="${B}" stroke="${T}" stroke-width="3"/><rect x="62" y="30" width="30" height="30" fill="${R}" stroke="${T}" stroke-width="3"/><path d="M30 90h100" stroke="${T}" stroke-width="3"/>`;
+DIBUJOS.mercaderia = DIBUJOS.deposito; DIBUJOS.otro = DIBUJOS.deposito;
+
+function ilustracion(tipo, clave = '', mini = false, ajuste = 'slice') {
+  const fondo = mini ? 'transparent' : FONDOS[semilla(clave) % FONDOS.length];
+  const suelo = mini ? '' : `${ajuste === 'slice' ? `<rect x="0" y="100" width="160" height="20" fill="${T}" opacity=".12"/>` : ''}<circle cx="${126 - (semilla(clave) % 40)}" cy="24" r="9" fill="${L}" opacity=".8"/>`;
+  const caja = h('span', { 'aria-hidden': 'true' });
+  caja.innerHTML = `<svg viewBox="0 0 160 120" preserveAspectRatio="xMidYMid ${ajuste}" role="presentation" style="background:${fondo}"><rect width="160" height="120" fill="${fondo}"/>${suelo}${DIBUJOS[tipo] || DIBUJOS.otro}</svg>`;
+  return caja.firstChild;
+}
+
+function foto(r, clase = 'foto') {
+  const caja = h('div', { class: clase });
+  const ajuste = clase === 'foto' ? 'slice' : 'meet';
+  if (r.imagen_url) {
+    const img = h('img', { src: r.imagen_url, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+    img.addEventListener('error', () => img.replaceWith(ilustracion(r.tipo_bien, r.id, false, ajuste)));
+    caja.append(img);
+  } else caja.append(ilustracion(r.tipo_bien, r.id, false, ajuste));
+  const s = sello(r);
+  if (s) caja.append(s);
+  return caja;
+}
+
+/** Sello de tinta con los días que faltan para el remate o el cierre de inscripción. */
+function sello(r) {
+  const iso = r.fecha_remate || r.fecha_limite_inscripcion;
+  if (!iso) return null;
+  const hoy = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' }));
+  const dia = new Date(new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Lima' }));
+  const n = Math.round((dia - hoy) / 864e5);
+  if (n < 0) return null;
+  const texto = n === 0 ? '¡Hoy!' : n === 1 ? 'Mañana' : `Faltan ${n} días`;
+  return h('span', { class: `sello${n > 7 ? ' lejos' : ''}`, title: r.fecha_remate ? 'Días para el remate' : 'Días para inscribirse' }, texto);
+}
+
 // ---------- vistas ----------
 async function vistaBuscar() {
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   const f = {
-    q: h('input', { type: 'search', placeholder: 'Distrito, calle, palabra…', value: params.get('q') || '' }),
-    tipo: h('select', {}, opciones(TIPOS, 'Todos los tipos')),
+    q: h('input', { type: 'search', placeholder: 'Distrito, calle o palabra (ej.: Castilla, esquina)', value: params.get('q') || '' }),
+    tipo: h('input', { type: 'hidden', value: params.get('tipo') || '' }),
     departamento: h('select', {}, depOpciones('Todo el Perú')),
     precio_max: h('input', { type: 'number', min: 0, step: 1000, placeholder: 'Sin límite', value: params.get('precio_max') || '' }),
-    orden: h('select', {}, h('option', { value: 'nuevo' }, 'Más recientes'), h('option', { value: 'fecha' }, 'Fecha de remate'), h('option', { value: 'precio' }, 'Menor precio')),
+    orden: h('select', {}, h('option', { value: 'nuevo' }, 'Más recientes'), h('option', { value: 'fecha' }, 'Remate más próximo'), h('option', { value: 'precio' }, 'Menor precio')),
   };
-  for (const k of ['tipo', 'departamento', 'orden']) if (params.get(k)) f[k].value = params.get(k);
+  for (const k of ['departamento', 'orden']) if (params.get(k)) f[k].value = params.get(k);
   const resultados = h('div');
+  const tipos = h('div', { class: 'tipos', role: 'group', 'aria-label': 'Tipo de bien' });
+  const cuenta = h('span', { class: 'cuenta' }, '…');
+  const regiones = h('span', { class: 'cuenta' }, '…');
+
+  const pintarTipos = (porTipo = {}) => {
+    const lista = [['', 'Todo', null], ...Object.entries(TIPOS).filter(([k]) => porTipo[k]).map(([k, t]) => [k, t, porTipo[k]])];
+    tipos.replaceChildren(...lista.map(([k, t, n]) => h('button', { type: 'button', class: 'tipo', 'aria-pressed': String(f.tipo.value === k),
+      onclick: (ev) => { f.tipo.value = k; tipos.querySelectorAll('.tipo').forEach((b) => b.setAttribute('aria-pressed', String(b === ev.currentTarget))); buscar(); } },
+      k ? ilustracion(k, '', true) : null, t, n ? h('span', { class: 'n' }, n) : null)));
+  };
+
+  const esqueletos = () => h('div', { class: 'lista' }, Array.from({ length: 6 }, () => h('div', { class: 'tarjeta esqueleto' },
+    h('div', { class: 'foto' }), h('div', { class: 'cuerpo' }, h('div', { class: 'linea', style: 'width:80%' }), h('div', { class: 'linea', style: 'width:50%' }), h('div', { class: 'linea', style: 'width:35%;height:22px' })))));
+
   const buscar = async (e) => {
     e?.preventDefault();
     const p = new URLSearchParams();
     for (const [k, el] of Object.entries(f)) if (el.value) p.set(k, el.value);
     history.replaceState(null, '', `#/?${p}`);
-    resultados.replaceChildren(h('p', { class: 'vacio' }, 'Buscando…'));
+    resultados.replaceChildren(esqueletos());
     try {
       const d = await api(`/api/remates?${p}`);
       resultados.replaceChildren(
-        h('div', { class: 'resumen' }, h('span', {}, `${d.total} remate(s) vigentes`),
-          h('a', { href: '#/alertas', class: 'boton sec' }, 'Crear alerta con esta búsqueda')),
+        h('div', { class: 'resumen' }, h('span', {}, h('strong', {}, d.total.toLocaleString('es-PE')), d.total === 1 ? ' remate vigente' : ' remates vigentes'),
+          h('a', { href: '#/alertas', class: 'boton sec' }, 'Avisarme de remates como estos')),
         d.resultados.length ? h('div', { class: 'lista' }, d.resultados.map(tarjeta))
-          : h('p', { class: 'vacio' }, 'No hay remates con esos filtros todavía. Crea una alerta y te avisamos cuando aparezca uno.'),
+          : h('div', { class: 'vacio' }, h('p', {}, 'Ningún remate vigente coincide con tu búsqueda.'),
+            h('a', { href: '#/alertas', class: 'boton' }, 'Crear una alerta y recibir el próximo')),
       );
       sessionStorageSeguro('busqueda', Object.fromEntries(p));
     } catch (err) { resultados.replaceChildren(mensaje(err.message, true)); }
   };
+
   render(
-    h('h1', {}, 'Remates y subastas en todo el Perú'),
-    h('p', { class: 'sub' }, 'Poder Judicial, SUNAT, entidades del Estado y bancos, en un solo lugar.'),
+    h('section', { class: 'portada' }, h('div', { class: 'portada-in' },
+      h('div', {},
+        h('h1', {}, 'Los remates del Perú, antes que nadie'),
+        h('p', {}, 'Hoy hay ', cuenta, ' remates vigentes en ', regiones, ' departamentos: Poder Judicial, SUNAT, El Peruano, entidades del Estado y bancos.')),
+      escenaMartillo())),
     h('form', { class: 'filtros', onsubmit: buscar, onchange: buscar },
-      h('label', {}, 'Buscar', f.q), h('label', {}, 'Tipo de bien', f.tipo), h('label', {}, 'Departamento', f.departamento),
-      h('label', {}, 'Precio máximo (S/)', f.precio_max), h('label', {}, 'Ordenar', f.orden),
-      h('label', {}, ' ', h('button', { type: 'submit' }, 'Buscar'))),
+      h('label', { class: 'q' }, 'Dónde o qué buscas', f.q), h('label', {}, 'Departamento', f.departamento),
+      h('label', {}, 'Precio máximo (S/)', f.precio_max), h('label', {}, 'Ordenar por', f.orden),
+      f.tipo, h('button', { type: 'submit' }, 'Buscar')),
+    tipos,
     resultados,
   );
+  pintarTipos();
   buscar();
+  api('/api/portada').then((d) => {
+    contar(cuenta, d.total); contar(regiones, Object.keys(d.por_departamento).length);
+    pintarTipos(d.por_tipo);
+  }).catch(() => { cuenta.textContent = 'cientos de'; regiones.textContent = 'varios'; });
 }
+
+/** El número sube de 0 al total, una sola vez, al abrir la portada. */
+function contar(el, total) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = total.toLocaleString('es-PE'); return; }
+  const t0 = performance.now(), dur = 900;
+  const paso = (t) => { const k = Math.min(1, (t - t0) / dur); el.textContent = Math.round(total * (1 - (1 - k) ** 3)).toLocaleString('es-PE'); if (k < 1) requestAnimationFrame(paso); };
+  requestAnimationFrame(paso);
+}
+
+/** El martillo del martillero cae sobre la base y deja el sello. */
+function escenaMartillo() {
+  const caja = h('div', { class: 'escena', 'aria-hidden': 'true' });
+  caja.innerHTML = `<svg viewBox="0 0 300 300">
+    <circle class="onda" cx="150" cy="240" r="70" fill="none" stroke="${L}" stroke-width="3"/>
+    <rect x="88" y="236" width="124" height="26" rx="8" fill="${L}"/>
+    <rect x="98" y="228" width="104" height="12" rx="6" fill="#f0c75a"/>
+    <g class="martillo">
+      <line x1="252" y1="72" x2="168" y2="196" stroke="#a8743a" stroke-width="13" stroke-linecap="round"/>
+      <line x1="252" y1="72" x2="168" y2="196" stroke="#c99357" stroke-width="4" stroke-linecap="round"/>
+      <line x1="128" y1="180" x2="200" y2="229" stroke="#a8781a" stroke-width="40" stroke-linecap="round"/>
+      <line x1="128" y1="180" x2="200" y2="229" stroke="${L}" stroke-width="32" stroke-linecap="round"/>
+      <line x1="134" y1="178" x2="196" y2="220" stroke="#f0c75a" stroke-width="8" stroke-linecap="round"/>
+    </g>
+    <g class="sello-portada"><rect x="14" y="40" width="132" height="54" rx="10" fill="none" stroke="${R}" stroke-width="5"/>
+      <rect x="21" y="47" width="118" height="40" rx="6" fill="none" stroke="${R}" stroke-width="2"/>
+      <text x="80" y="76" text-anchor="middle" font-family="Bricolage Grotesque, sans-serif" font-weight="800" font-size="26" fill="${R}">¡Remate!</text></g>
+  </svg>`;
+  return caja;
+}
+
 function sessionStorageSeguro(k, v) { try { if (v === undefined) return JSON.parse(sessionStorage.getItem(k) || 'null'); sessionStorage.setItem(k, JSON.stringify(v)); } catch { return null; } }
 
 function tarjeta(r) {
+  const fotoCaja = foto(r);
+  fotoCaja.append(h('span', { class: 'fuente' }, FUENTES[r.fuente_id] || r.fuente_id));
   return h('a', { class: 'tarjeta', href: `#/remate/${r.id}` },
-    h('div', { class: 'chips' },
-      h('span', { class: 'chip verde' }, TIPOS[r.tipo_bien] || r.tipo_bien),
-      h('span', { class: 'chip' }, FUENTES[r.fuente_id] || r.fuente_id),
-      r.convocatoria > 1 ? h('span', { class: 'chip ambar' }, `${r.convocatoria}ª convocatoria`) : null,
-      r.confianza < 0.8 ? h('span', { class: 'chip' }, 'Leído de aviso') : null),
-    h('div', { class: 'titulo' }, r.titulo),
-    h('div', { class: 'lugar' }, lugar(r)),
-    h('div', { class: 'precio' }, soles(r.precio_base, r.moneda)),
-    h('div', { class: 'meta' }, r.fecha_remate ? `Remate: ${fecha(r.fecha_remate)} ${hora(r.fecha_remate)}`
-      : r.fecha_limite_inscripcion ? `Inscripción hasta: ${fecha(r.fecha_limite_inscripcion)}` : 'Fecha por confirmar'));
+    fotoCaja,
+    h('div', { class: 'cuerpo' },
+      h('div', { class: 'precio' }, soles(r.precio_base, r.moneda)),
+      h('div', { class: 'titulo' }, tituloBonito(r.titulo)),
+      h('div', { class: 'lugar' }, lugar(r)),
+      h('div', { class: 'etiquetas' },
+        h('span', { class: 'chip verde' }, TIPOS[r.tipo_bien] || r.tipo_bien),
+        r.convocatoria > 1 ? h('span', { class: 'chip rebaja' }, `${r.convocatoria}ª convocatoria: precio rebajado`) : null,
+        r.modalidad === 'Venta de adjudicado' ? h('span', { class: 'chip' }, 'Venta directa') : null,
+        r.confianza < 0.8 ? h('span', { class: 'chip' }, 'Leído de un aviso') : null),
+      h('div', { class: 'meta' }, r.fecha_remate ? `Remate: ${fecha(r.fecha_remate)} ${hora(r.fecha_remate)}`
+        : r.fecha_limite_inscripcion ? `Inscripción hasta: ${fecha(r.fecha_limite_inscripcion)}` : r.modalidad === 'Venta de adjudicado' ? 'Disponible ahora' : 'Fecha por confirmar')));
 }
 
 async function vistaRemate(id) {
@@ -134,8 +256,9 @@ async function vistaRemate(id) {
     : h('div', {}, d.riesgo.senales.map((s) => h('div', { class: `senal ${s.nivel}` }, s.texto)));
 
   render(
-    h('a', { href: '#/' }, '← Volver'),
-    h('h1', {}, r.titulo),
+    h('a', { href: '#/', class: 'volver' }, '‹ Volver a la búsqueda'),
+    foto(r, 'portada-ficha'),
+    h('h1', {}, tituloBonito(r.titulo)),
     h('p', { class: 'sub' }, lugar(r)),
     h('div', { class: 'ficha' },
       h('div', { class: 'caja' },
@@ -196,7 +319,7 @@ async function vistaAlertas() {
     h('p', { class: 'sub' }, `${yo.email} · Plan ${yo.plan === 'pro' ? 'Pro' : 'gratis'} · ${yo.filtros.length} de ${yo.limite_filtros} alerta(s)`,
       ' · ', h('a', { href: '#/', onclick: () => supabase.auth.signOut() }, 'Salir')),
     yo.plan !== 'pro' ? mensaje('Con el plan gratis recibes un resumen cada lunes. Con Pro te avisamos el mismo día que se publica el remate.') : null,
-    yo.filtros.length ? h('div', { class: 'lista', style: 'margin:14px 0' }, yo.filtros.map((x) => h('div', { class: 'tarjeta' },
+    yo.filtros.length ? h('div', { class: 'lista', style: 'margin:14px 0' }, yo.filtros.map((x) => h('div', { class: 'tarjeta simple' },
       h('div', { class: 'titulo' }, x.nombre),
       h('div', { class: 'meta' }, [
         lista(x.tipos).map((t) => TIPOS[t]).join(', ') || 'Todo tipo',

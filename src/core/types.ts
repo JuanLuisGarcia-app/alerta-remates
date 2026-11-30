@@ -29,6 +29,7 @@ export interface RemateNuevo {
   ocupado?: 'si' | 'no' | 'desconocido';
   url_fuente?: string | null;
   url_documento?: string | null;
+  imagen_url?: string | null;
   confianza?: number;
   revisado?: boolean;
   texto_original?: string | null;
