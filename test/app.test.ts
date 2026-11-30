@@ -69,6 +69,11 @@ describe('fuentes fáciles', () => {
     expect(detectarTipo('ASENTAMIENTO HUMANO SAN EUSEBIO MZ. A SUB LOTE 11B-2, EN EL DISTRITO DE SAN ANDRES, PROVINCIA DE PISCO Y DEPARTAMENTO DE ICA')).toBe('terreno');
     expect(detectarTipo('Departamento N° 301 en Miraflores')).toBe('departamento');
   });
+  it('REMAJU: tarjetas reales con id de remate (misma sede y fecha no se juntan)', () => {
+    const l = parsePortada(M.REMAJU_TARJETAS);
+    expect(l.map((r) => r.clave_externa)).toEqual(['remate-26267', 'remate-26268']);
+    expect(l[0]).toMatchObject({ departamento: 'LORETO', fecha_limite_inscripcion: '2026-12-07T00:00:00-05:00', expediente: 'Convocatoria REMAJU 42230' });
+  });
   it('REMAJU: portada sin repetidos', () => {
     const l = parsePortada(M.REMAJU_PORTADA);
     expect(l).toHaveLength(3);

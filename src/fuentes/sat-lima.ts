@@ -9,7 +9,14 @@ export const satLima: Recolector = {
   id: 'sat_lima',
   nivel: 'facil',
   async recolectar(ctx: Ctx) {
-    const html = await ctx.fetchText(URL_REMATES);
+    let html: string;
+    try {
+      html = await ctx.fetchText(URL_REMATES);
+    } catch (e) {
+      // el SAT retira la página entre remates: un 404 significa que no hay remate vehicular vigente
+      if (/HTTP 404/.test((e as Error).message)) { ctx.log('sat_lima: sin remate vehicular vigente'); return []; }
+      throw e;
+    }
     const lista = parseTablaVehiculos(html, URL_REMATES);
     ctx.log(`sat_lima: ${lista.length} vehículos`);
     return lista;

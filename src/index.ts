@@ -187,8 +187,10 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
     if (!env.ROBOT_TOKEN || req.headers.get('X-Robot-Token') !== env.ROBOT_TOKEN) return error('No autorizado', 401);
     if (m === 'GET' && ruta === '/api/robot/tareas') {
       const fuentes = (ok(await sb.from('fuentes').select('id').eq('activa', true).eq('via', 'robot_peru')) as { id: string }[]).map((f) => f.id);
-      const muestras = (ok(await sb.from('robot_muestras').select('url').eq('pendiente', true)) as { url: string }[]).map((x) => x.url);
-      return json({ fuentes, muestras });
+      const muestras = (ok(await sb.from('robot_muestras').select('url').eq('pendiente', true).like('url', 'http%')) as { url: string }[]).map((x) => x.url);
+      // pedido especial: probar el detalle de N remates de REMAJU (para construir su lector)
+      const pedido = ok(await sb.from('robot_muestras').select('url').eq('url', 'pedido:remaju-detalle').eq('pendiente', true).maybeSingle());
+      return json({ fuentes, muestras, remaju_detalle: pedido ? 2 : 0 });
     }
     if (m === 'POST' && ruta === '/api/robot/remates') {
       const b = await req.json<{ fuente: string; items: RemateNuevo[]; error?: string }>();
@@ -210,7 +212,7 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
     }
     if (m === 'POST' && ruta === '/api/robot/muestra') {
       const b = await req.json<{ url: string; status: number; contenido: string }>();
-      ok(await sb.from('robot_muestras').update({ pendiente: false, status: b.status, contenido: String(b.contenido ?? '').slice(0, 400_000), actualizado: new Date().toISOString() }).eq('url', b.url));
+      ok(await sb.from('robot_muestras').upsert({ url: String(b.url).slice(0, 500), pendiente: false, status: b.status, contenido: String(b.contenido ?? '').slice(0, 400_000), actualizado: new Date().toISOString() }));
       return json({ ok: true });
     }
     return error('Ruta no encontrada', 404);

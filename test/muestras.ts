@@ -66,3 +66,15 @@ export const SUNAT_DETALLE_TEXTO = `<html><body><nav><a href="/por-fecha">Remate
 <h3>Datos del ítem ofertado</h3><p>Precio de Tasación: 60035.16</p><p>Número de remate: Segundo</p>
 <p>Sistema de remate: Sobre cerrado</p><p>Modalidad: Arras</p><p>Expediente Coactivo: 0230067071565 Y Acumulados</p>
 <p>Gravámenes: 1) embargo a favor de SUNAT</p></body></html>`;
+
+// Estructura real de una tarjeta de la portada de REMAJU (PrimeFaces), vista desde Perú
+export const REMAJU_TARJETAS = `<ul><li class="ui-galleria-panel"><div class="remate-slider"><div class="ultimo-contenido">
+<div class="titulo"><i class="fa fa-home"></i><span class="tipo">REMATE SIMPLE</span></div><div class="titulo"></div>
+<div class="titulo"><i class="fa fa-map-marker" aria-hidden="true"></i> IQUITOS</div>
+<div class="fecha"><i class="fa fa-calendar-check-o" aria-hidden="true"></i> 07/12/2026</div>
+<div class="info">* ÚLTIMO DÍA DE INSCRIPCIÓN</div><button id="formInicio:j_idt48" onclick="PrimeFaces.bcn(this,event,[function(event){PrimeFaces.ab({s:&quot;formInicio:j_idt48&quot;,f:&quot;formInicio&quot;,pa:[{name:&quot;convocatoria&quot;,value:&quot;42230&quot;},{name:&quot;tipoConvocatoria&quot;,value:&quot;1&quot;},{name:&quot;remate&quot;,value:&quot;26267&quot;}]});return false;}]);" type="submit"><span>Detalle</span></button>
+</div></div></li><li class="ui-galleria-panel"><div class="remate-slider"><div class="ultimo-contenido">
+<div class="titulo"><i class="fa fa-home"></i><span>REMATE MÚLTIPLE</span></div>
+<div class="titulo"><i class="fa fa-map-marker"></i> IQUITOS</div><div class="fecha">07/12/2026</div>
+<button onclick="PrimeFaces.ab({pa:[{name:&quot;convocatoria&quot;,value:&quot;42231&quot;},{name:&quot;remate&quot;,value:&quot;26268&quot;}]})">Detalle</button>
+</div></div></li></ul>`;
