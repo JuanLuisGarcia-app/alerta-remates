@@ -5,13 +5,13 @@ import type { Ctx, Recolector, TipoBien } from '../core/types';
 import { paginasVigiladas } from './aportes';
 import { bancosOtros, bbva } from './catalogos-pdf';
 import { elPeruano } from './el-peruano';
-import { indecopi, pronabi, sbn } from './gobpe';
+import { estadoOtros, indecopi, pronabi, sbn } from './gobpe';
 import { remaju } from './remaju';
 import { satLima } from './sat-lima';
 import { sunatAduanas } from './sunat-aduanas';
 import { sunatTributos } from './sunat-tributos';
 
-export const FIJOS: Recolector[] = [remaju, sunatTributos, sunatAduanas, pronabi, sbn, indecopi, satLima, bbva, elPeruano];
+export const FIJOS: Recolector[] = [remaju, sunatTributos, sunatAduanas, pronabi, sbn, indecopi, estadoOtros, satLima, bbva, elPeruano];
 
 export interface ResumenCorrida {
   fuente: string;

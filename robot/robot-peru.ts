@@ -19,7 +19,7 @@ import { satLima } from '../src/fuentes/sat-lima';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
-const VERSION = '12';
+const VERSION = '13';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
@@ -91,6 +91,14 @@ async function main() {
       const error = (e as Error).message.slice(0, 300);
       console.log(`el_peruano: ERROR ${error}`);
       await app('/api/robot/remates', { fuente: 'el_peruano', items: [], error }).catch(() => {});
+    }
+  }
+
+  if ((tareas.fuentes ?? []).includes('bbva_adjudicados')) {
+    try { await adjudicadosBbva(); } catch (e) {
+      const error = (e as Error).message.slice(0, 300);
+      console.log(`bbva_adjudicados: ERROR ${error}`);
+      await app('/api/robot/remates', { fuente: 'bbva_adjudicados', items: [], error }).catch(() => {});
     }
   }
 
@@ -369,6 +377,56 @@ async function boletinOficial() {
   }
   if (!avisos.length) await app('/api/robot/avisos', { fuente: 'el_peruano', avisos: [], fin: true });
   console.log(`el_peruano (boletín): ${avisos.length} avisos de remate, ${guardados} fichas`);
+}
+
+/**
+ * Inmuebles adjudicados del BBVA (IRBSA) publicados en propiedadesenremate.pe.
+ * Son ventas a precio fijo (no subastas). Se lee la lista, se abre cada ficha
+ * nueva o con precio cambiado y la app la convierte en ficha con IA.
+ */
+async function adjudicadosBbva() {
+  const BASE = 'https://propiedadesenremate.pe';
+  const ARCHIVO = 'adjudicados-leidos.json';
+  const leidos: Record<string, string> = existsSync(ARCHIVO) ? JSON.parse(readFileSync(ARCHIVO, 'utf8')) : {};
+  const enlaces = new Set<string>();
+  for (let pag = 1; pag <= 6; pag++) {
+    const r = await traer(pag === 1 ? `${BASE}/propiedades/` : `${BASE}/propiedades/page/${pag}/`);
+    if (!r.ok) break;
+    const html = await r.text();
+    if (pag === 1) await app('/api/robot/muestra', { url: 'adjudicados-lista', status: r.status, contenido: html.slice(0, 300_000) }).catch(() => {});
+    const antes = enlaces.size;
+    for (const m of html.matchAll(/href="(https?:\/\/(?:www\.)?propiedadesenremate\.pe\/propiedad\/[^"#?]+)"/g)) enlaces.add(m[1].replace(/\/?$/, '/'));
+    if (enlaces.size === antes) break;
+  }
+  console.log(`bbva_adjudicados: ${enlaces.size} propiedades en la lista`);
+  if (!enlaces.size) throw new Error('la lista de propiedadesenremate.pe llegó vacía');
+  const avisos: { codigo: string; texto: string; url: string | null }[] = [];
+  const huellas: Record<string, string> = {};
+  for (const url of enlaces) {
+    const slug = url.split('/').filter(Boolean).pop() ?? url;
+    try {
+      const html = await (await traer(url)).text();
+      const cuerpo = html.match(/<main[\s\S]*?<\/main>/i)?.[0] ?? html;
+      const texto = cuerpo.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '')
+        .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 8000);
+      const huella = String(texto.length) + (texto.match(/S\/\s?[\d.,]+|US\$\s?[\d.,]+/)?.[0] ?? '');
+      huellas[slug] = huella;
+      if (leidos[slug] === huella) continue;
+      avisos.push({ codigo: `bbva-adj-${slug}`, texto: `Inmueble adjudicado en venta – Inmuebles y Recuperaciones BBVA (IRBSA). ${texto}`, url });
+    } catch (e) {
+      console.log(`bbva_adjudicados: no se pudo leer ${slug}: ${(e as Error).message}`);
+    }
+  }
+  let guardados = 0;
+  for (let i = 0; i < avisos.length; i += 8) {
+    const lote = avisos.slice(i, i + 8);
+    const r = await app('/api/robot/avisos', { fuente: 'bbva_adjudicados', modalidad: 'Venta de adjudicado', entidad: 'BBVA – IRBSA', avisos: lote, fin: i + 8 >= avisos.length });
+    guardados += Number(r.guardados ?? 0);
+    for (const a of lote) { const slug = a.codigo.replace('bbva-adj-', ''); leidos[slug] = huellas[slug]; }
+    try { writeFileSync(ARCHIVO, JSON.stringify(leidos)); } catch { /* sin permiso */ }
+  }
+  if (!avisos.length) await app('/api/robot/avisos', { fuente: 'bbva_adjudicados', avisos: [], fin: true });
+  console.log(`bbva_adjudicados: ${avisos.length} fichas nuevas o cambiadas, ${guardados} guardadas`);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

@@ -16,10 +16,17 @@ export function recolectorGobPe(opts: {
     nivel: opts.nivel ?? 'facil',
     async recolectar(ctx: Ctx) {
       const notas = new Map<string, string>();
+      let leidos = 0;
       for (const url of opts.listados) {
-        const html = await ctx.fetchText(url);
-        for (const n of notasDeListado(html, url, palabras)) notas.set(n.id, n.url);
+        try {
+          const html = await ctx.fetchText(url);
+          leidos++;
+          for (const n of notasDeListado(html, url, palabras)) notas.set(n.id, n.url);
+        } catch (e) {
+          ctx.log(`${opts.id}: no se pudo leer ${url}: ${(e as Error).message}`);
+        }
       }
+      if (!leidos) throw new Error('no se pudo leer ningún listado de noticias');
       const out: RemateNuevo[] = [];
       for (const [notaId, url] of [...notas].slice(0, opts.maxNotas ?? 10)) {
         const html = await ctx.fetchText(url);
@@ -117,4 +124,20 @@ export const indecopi = recolectorGobPe({
 export const sbn = recolectorGobPe({
   id: 'sbn', entidad: 'Superintendencia Nacional de Bienes Estatales',
   listados: ['https://www.gob.pe/institucion/sbn/noticias'],
+});
+
+/** Otras entidades que anuncian subastas en gob.pe: terrenos de Lima, carreteras, empresas del Estado. */
+export const estadoOtros = recolectorGobPe({
+  id: 'estado_otros', entidad: 'Entidades del Estado', maxNotas: 15,
+  listados: [
+    'https://www.gob.pe/institucion/emilima/noticias',
+    'https://www.gob.pe/institucion/serpar/noticias',
+    'https://www.gob.pe/institucion/munlima/noticias',
+    'https://www.gob.pe/institucion/pvn/noticias',
+    'https://www.gob.pe/institucion/sunat/noticias',
+    'https://www.gob.pe/institucion/essalud/noticias',
+    'https://www.gob.pe/institucion/mindef/noticias',
+    'https://www.gob.pe/institucion/mininter/noticias',
+  ],
+  palabras: /subast|remat/i,
 });
