@@ -8,7 +8,7 @@ import type { Ctx } from '../src/core/types';
 import { porCodigos } from '../src/fuentes/catalogos-pdf';
 import { avisosDeRemate, fechaBoletin } from '../src/fuentes/el-peruano';
 import { bienesDeNota, notasDeListado } from '../src/fuentes/gobpe';
-import { parsePortada } from '../src/fuentes/remaju';
+import { parseDetalleRemaju, parsePortada } from '../src/fuentes/remaju';
 import { parseTablaVehiculos } from '../src/fuentes/sat-lima';
 import { enlacesNodo, parseDetalle } from '../src/fuentes/sunat-tributos';
 import { pgLocal } from './pg-local';
@@ -73,6 +73,12 @@ describe('fuentes fáciles', () => {
     const l = parsePortada(M.REMAJU_TARJETAS);
     expect(l.map((r) => r.clave_externa)).toEqual(['remate-26267', 'remate-26268']);
     expect(l[0]).toMatchObject({ departamento: 'LORETO', fecha_limite_inscripcion: '2026-12-07T00:00:00-05:00', expediente: 'Convocatoria REMAJU 42230' });
+  });
+  it('REMAJU: detalle con tasación, base, expediente y convocatoria deducida', () => {
+    const r = parseDetalleRemaju(M.REMAJU_DETALLE);
+    expect(r).toMatchObject({ precio_tasacion: 175500, precio_base: 117000, convocatoria: 1, expediente: '00605-2021-0-1903-JR-CI-02', departamento: 'LORETO', distrito: 'IQUITOS', provincia: 'MAYNAS' });
+    expect(r.entidad).toBe('2° JUZGADO CIVIL - Sede Central – Distrito Judicial de LORETO');
+    expect(detectarTipo(r.titulo!)).toBe('terreno');
   });
   it('REMAJU: portada sin repetidos', () => {
     const l = parsePortada(M.REMAJU_PORTADA);

@@ -188,17 +188,20 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
     if (m === 'GET' && ruta === '/api/robot/tareas') {
       const fuentes = (ok(await sb.from('fuentes').select('id').eq('activa', true).eq('via', 'robot_peru')) as { id: string }[]).map((f) => f.id);
       const muestras = (ok(await sb.from('robot_muestras').select('url').eq('pendiente', true).like('url', 'http%')) as { url: string }[]).map((x) => x.url);
-      // pedido especial: probar el detalle de N remates de REMAJU (para construir su lector)
-      const pedido = ok(await sb.from('robot_muestras').select('url').eq('url', 'pedido:remaju-detalle').eq('pendiente', true).maybeSingle());
-      return json({ fuentes, muestras, remaju_detalle: pedido ? 2 : 0 });
+      // remates de REMAJU que ya tienen su detalle leído (el robot no los vuelve a abrir)
+      const conDetalle = (ok(await sb.from('remates').select('clave_externa').eq('fuente_id', 'remaju').not('precio_tasacion', 'is', null).limit(5000)) as { clave_externa: string }[]).map((r) => r.clave_externa);
+      return json({ fuentes, muestras, remaju_con_detalle: conDetalle });
     }
     if (m === 'POST' && ruta === '/api/robot/remates') {
       const b = await req.json<{ fuente: string; items: RemateNuevo[]; error?: string }>();
       const fuente = ok(await sb.from('fuentes').select('id').eq('id', b.fuente).eq('via', 'robot_peru').maybeSingle());
       if (!fuente) return error('Fuente no asignada al robot', 400);
       const nuevos: string[] = []; const rebajas: string[] = [];
+      // una ficha que ya tiene su detalle no se pisa con los datos cortos de la portada
+      const conDetalle = new Set((ok(await sb.from('remates').select('clave_externa').eq('fuente_id', b.fuente).not('precio_tasacion', 'is', null).limit(5000)) as { clave_externa: string }[]).map((r) => r.clave_externa));
       for (const it of (b.items ?? []).slice(0, 2000)) {
         if (!it?.titulo || !it?.clave_externa) continue;
+        if (it.precio_tasacion == null && conDetalle.has(it.clave_externa)) continue;
         const g = await guardarRemate(sb, { ...it, fuente_id: b.fuente });
         if (g.cambio === 'nuevo') nuevos.push(g.id);
         if (g.cambio === 'rebaja') rebajas.push(g.id);

@@ -10,15 +10,17 @@
  *   ROBOT_TOKEN  clave compartida con el Worker (secreto ROBOT_TOKEN en Cloudflare)
  */
 import type { Ctx, Recolector } from '../src/core/types';
-import { remaju } from '../src/fuentes/remaju';
+import { parseDetalleRemaju, parsePortada } from '../src/fuentes/remaju';
+import type { RemateNuevo } from '../src/core/types';
 import { satLima } from '../src/fuentes/sat-lima';
 
-const VERSION = '2';
+const VERSION = '3';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
 
-const RECOLECTORES: Record<string, Recolector> = { remaju, sat_lima: satLima };
+const RECOLECTORES: Record<string, Recolector> = { sat_lima: satLima };
+const MAX_DETALLES = 150; // por corrida: ~2 pedidos por remate con 3 s de pausa ≈ 15 min
 
 if (!APP_URL || !TOKEN) {
   console.error('Faltan APP_URL o ROBOT_TOKEN');
@@ -64,7 +66,19 @@ const ctx: Ctx = {
 
 async function main() {
   // La app dice qué fuentes correr y qué páginas mirar (así se cambia sin tocar el servidor)
-  const tareas = await app(`/api/robot/tareas?version=${VERSION}`) as { fuentes: string[]; muestras: string[]; remaju_detalle?: number };
+  const tareas = await app(`/api/robot/tareas?version=${VERSION}`) as { fuentes: string[]; muestras: string[]; remaju_con_detalle?: string[] };
+
+  if ((tareas.fuentes ?? []).includes('remaju')) {
+    try {
+      const items = await remajuConDetalle(new Set(tareas.remaju_con_detalle ?? []));
+      const r = await app('/api/robot/remates', { fuente: 'remaju', items });
+      console.log(`remaju: ${items.length} encontrados`, r);
+    } catch (e) {
+      const error = (e as Error).message.slice(0, 300);
+      console.log(`remaju: ERROR ${error}`);
+      await app('/api/robot/remates', { fuente: 'remaju', items: [], error }).catch(() => {});
+    }
+  }
 
   for (const id of tareas.fuentes ?? []) {
     const rec = RECOLECTORES[id];
@@ -78,10 +92,6 @@ async function main() {
       console.log(`${id}: ERROR ${error}`);
       await app('/api/robot/remates', { fuente: id, items: [], error }).catch(() => {});
     }
-  }
-
-  if ((tareas.remaju_detalle ?? 0) > 0) {
-    await muestrasDetalleRemaju(tareas.remaju_detalle!).catch((e) => app('/api/robot/muestra', { url: 'remaju-detalle-error', status: 0, contenido: String(e) }));
   }
 
   // Muestras de páginas para ajustar los lectores (se guardan para revisión)
@@ -98,45 +108,58 @@ async function main() {
 }
 
 /**
- * Prueba del detalle de REMAJU: repite lo que hace el botón "Detalle" de la portada
- * (petición AJAX de PrimeFaces) para N remates y guarda las respuestas como muestra.
- * Sirve para construir el lector del detalle (tasación, precio base, expediente).
+ * REMAJU: lee la portada y, para los remates que todavía no tienen detalle en la app,
+ * repite lo que hace el botón "Detalle" (petición AJAX de PrimeFaces) y lee la ficha:
+ * tasación, precio base, expediente, juzgado y descripción del inmueble.
  */
-async function muestrasDetalleRemaju(n: number) {
+async function remajuConDetalle(yaTienen: Set<string>): Promise<RemateNuevo[]> {
   const INDEX = 'https://remaju.pj.gob.pe/remaju/index.xhtml';
   const r0 = await traer(INDEX);
+  if (!r0.ok) throw new Error(`HTTP ${r0.status} en ${INDEX}`);
   const cookies = (r0.headers.getSetCookie?.() ?? []).map((c) => c.split(';')[0]).join('; ');
   const html = await r0.text();
+  const items = parsePortada(html);
+  console.log(`remaju: ${items.length} remates en portada`);
+
   const accion = html.match(/<form id="formInicio"[^>]*action="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&');
   const viewState = html.match(/name="javax\.faces\.ViewState"[^>]*value="([^"]+)"/)?.[1];
-  const botones = [...html.matchAll(/<button id="(formInicio:[^"]+)"[^>]*onclick="([^"]+)"/g)].slice(0, n);
-  const guardar = (url: string, status: number, contenido: string) => app('/api/robot/muestra', { url, status, contenido }).catch(() => {});
-  if (!accion || !viewState || !botones.length) {
-    await guardar('remaju-detalle-sin-formulario', 0, `accion=${accion} viewState=${Boolean(viewState)} botones=${botones.length}`);
-    return;
+  if (!accion || !viewState) return items;
+  const botones = new Map<string, { id: string; params: [string, string][] }>();
+  for (const [, id, onclick] of html.matchAll(/<button id="(formInicio:[^"]+)"[^>]*onclick="([^"]+)"/g)) {
+    const params = [...onclick.replace(/&quot;/g, '"').matchAll(/name:"([^"]+)",value:"([^"]*)"/g)].map((p) => [p[1], p[2]] as [string, string]);
+    const remate = params.find((p) => p[0] === 'remate')?.[1];
+    if (remate) botones.set(`remate-${remate}`, { id, params });
   }
-  for (const [, id, onclick] of botones) {
-    const limpio = onclick.replace(/&quot;/g, '"');
-    const params = [...limpio.matchAll(/name:"([^"]+)",value:"([^"]*)"/g)];
-    const remate = params.find((p) => p[1] === 'remate')?.[2] ?? id;
-    const cuerpo = new URLSearchParams({
-      'javax.faces.partial.ajax': 'true', 'javax.faces.source': id, 'javax.faces.partial.execute': id,
-      [id]: id, formInicio: 'formInicio', 'javax.faces.ViewState': viewState,
-    });
-    for (const [, k, v] of params) cuerpo.set(k, v);
-    const r1 = await traer(new URL(accion, INDEX).toString(), {
-      method: 'POST', body: cuerpo,
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'Faces-Request': 'partial/ajax', 'X-Requested-With': 'XMLHttpRequest', Cookie: cookies },
-    });
-    const t1 = await r1.text();
-    await guardar(`remaju-detalle-${remate}-ajax`, r1.status, t1);
-    const destino = t1.match(/<redirect url="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&');
-    if (destino) {
+
+  let hechos = 0;
+  for (const it of items) {
+    if (hechos >= MAX_DETALLES || yaTienen.has(it.clave_externa)) continue;
+    const b = botones.get(it.clave_externa);
+    if (!b) continue;
+    try {
+      const cuerpo = new URLSearchParams({
+        'javax.faces.partial.ajax': 'true', 'javax.faces.source': b.id, 'javax.faces.partial.execute': b.id,
+        [b.id]: b.id, formInicio: 'formInicio', 'javax.faces.ViewState': viewState,
+      });
+      for (const [k, v] of b.params) cuerpo.set(k, v);
+      const r1 = await traer(new URL(accion, INDEX).toString(), {
+        method: 'POST', body: cuerpo,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'Faces-Request': 'partial/ajax', 'X-Requested-With': 'XMLHttpRequest', Cookie: cookies },
+      });
+      const destino = (await r1.text()).match(/<redirect url="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&');
+      if (!destino) continue;
       const r2 = await traer(new URL(destino, INDEX).toString(), { headers: { Cookie: cookies } });
-      await guardar(`remaju-detalle-${remate}-pagina`, r2.status, await r2.text());
+      const det = parseDetalleRemaju(await r2.text());
+      if (!det.precio_base && !det.descripcion) continue;
+      const { descripcion: _d, ...resto } = det;
+      Object.assign(it, Object.fromEntries(Object.entries(resto).filter(([, v]) => v != null && v !== '')));
+      hechos++;
+    } catch (e) {
+      console.log(`remaju: no se pudo leer el detalle de ${it.clave_externa}: ${(e as Error).message}`);
     }
   }
-  await guardar('pedido:remaju-detalle', 200, `listo: ${botones.length} remates`);
+  console.log(`remaju: ${hechos} detalles leídos`);
+  return items;
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

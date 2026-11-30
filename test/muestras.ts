@@ -78,3 +78,16 @@ export const REMAJU_TARJETAS = `<ul><li class="ui-galleria-panel"><div class="re
 <div class="titulo"><i class="fa fa-map-marker"></i> IQUITOS</div><div class="fecha">07/12/2026</div>
 <button onclick="PrimeFaces.ab({pa:[{name:&quot;convocatoria&quot;,value:&quot;42231&quot;},{name:&quot;remate&quot;,value:&quot;26268&quot;}]})">Detalle</button>
 </div></div></li></ul>`;
+
+// Estructura real del detalle de un remate en REMAJU (datos de ejemplo)
+export const REMAJU_DETALLE = `<html><body><span>Remate N° 26267</span><div class="ui-panelgrid">
+<div class="ui-g"><div class="ui-panelgrid-cell text-bold">Expediente</div><div class="ui-panelgrid-cell">00605-2021-0-1903-JR-CI-02</div></div>
+<div class="ui-g"><div class="ui-panelgrid-cell text-bold">Distrito Judicial</div><div class="ui-panelgrid-cell">LORETO</div></div>
+<div class="ui-g"><div class="ui-panelgrid-cell text-bold">Órgano Jurisdisccional</div><div class="ui-panelgrid-cell">2° JUZGADO CIVIL - Sede Central</div></div>
+<div class="ui-g"><div class="ui-panelgrid-cell text-bold">Materia</div><div class="ui-panelgrid-cell">EJECUCION DE GARANTIAS</div></div>
+<div class="ui-g"><div class="ui-panelgrid-cell text-bold">Convocatoria</div><div class="ui-panelgrid-cell"></div></div>
+<div class="ui-g"><div class="ui-panelgrid-cell text-bold">Tasación</div><div class="ui-panelgrid-cell">S/. 175,500.00</div></div>
+<div class="ui-g"><div class="ui-panelgrid-cell text-bold">Precio Base</div><div class="ui-panelgrid-cell">S/. 117,000.00</div></div>
+<div class="ui-g"><div class="ui-panelgrid-cell text-bold">Oblaje</div><div class="ui-panelgrid-cell">S/. 17,550.00</div></div>
+<div class="ui-g"><div class="ui-panelgrid-cell text-bold">Descripción</div><div class="ui-panelgrid-cell"> INMUEBLE UBICADO EN EL PREDIO RUSTICO DENOMINADO PARCELA 49, SECTOR DEL CASERÍO CAHUIDE, DISTRITO DE IQUITOS, PROVINCIA DE MAYNAS, DEPARTAMENTO DE LORETO, INSCRITO EN LA PARTIDA N°04003319</div></div>
+</div></body></html>`;
