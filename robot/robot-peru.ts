@@ -13,8 +13,9 @@ import type { Ctx, Recolector } from '../src/core/types';
 import { parseDetalleRemaju, parsePortada } from '../src/fuentes/remaju';
 import type { RemateNuevo } from '../src/core/types';
 import { satLima } from '../src/fuentes/sat-lima';
+import { extractText, getDocumentProxy } from 'unpdf';
 
-const VERSION = '7';
+const VERSION = '8';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
@@ -82,7 +83,7 @@ async function main() {
   }
 
   if ((tareas.fuentes ?? []).includes('el_peruano')) {
-    try { await elPeruanoRemates(); } catch (e) {
+    try { await boletinOficial(); } catch (e) {
       const error = (e as Error).message.slice(0, 300);
       console.log(`el_peruano: ERROR ${error}`);
       await app('/api/robot/remates', { fuente: 'el_peruano', items: [], error }).catch(() => {});
@@ -271,6 +272,76 @@ async function elPeruanoRemates() {
   }
   if (!avisos.length) await app('/api/robot/avisos', { fuente: 'el_peruano', avisos: [], fin: true });
   console.log(`el_peruano: ${avisos.length} avisos, ${guardados} fichas`);
+}
+
+/**
+ * Boletín Oficial de El Peruano: PDF diario con avisos de remates judiciales,
+ * de SUNAT y de otras entidades de todo el país. Se lee la lista de boletines,
+ * se bajan los de los últimos días, se separa cada aviso por su código de
+ * publicación (p. ej. 002-2526688-1) y solo los de remate se mandan a la app.
+ */
+async function boletinOficial() {
+  const BASE = 'https://diariooficial.elperuano.pe';
+  const DIAS = 3;
+  const r0 = await traer(`${BASE}/BoletinOficial`);
+  const cookies = (r0.headers.getSetCookie?.() ?? []).map((c) => c.split(';')[0]).join('; ');
+  const pagina = await r0.text();
+  const accion = pagina.match(/action="(\/BoletinOficial\/Filtro[^"]*)"/)?.[1]?.replace(/&amp;/g, '&') ?? '/BoletinOficial/Filtro';
+  const cab = {
+    'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest',
+    Referer: `${BASE}/BoletinOficial`, ...(cookies ? { Cookie: cookies } : {}),
+  };
+  const lima = new Date(Date.now() - 5 * 3600e3);
+  const respuestas: string[] = [];
+  for (const [nombre, url, body] of [
+    ['bo-load', `${BASE}/BoletinOficial/LoadBoletinOficial?Length=0`, new URLSearchParams({ 'X-Requested-With': 'XMLHttpRequest' })],
+    ['bo-filtro', `${BASE}${accion}`, new URLSearchParams({ ddwANO: String(lima.getUTCFullYear()), ddwMES: String(lima.getUTCMonth() + 1).padStart(2, '0'), 'X-Requested-With': 'XMLHttpRequest' })],
+  ] as [string, string, URLSearchParams][]) {
+    const r = await traer(url, { method: 'POST', body, headers: cab });
+    const html = await r.text();
+    await app('/api/robot/muestra', { url: `elperuano-${nombre}`, status: r.status, contenido: html.slice(0, 200_000) }).catch(() => {});
+    console.log(`boletín ${nombre}: ${r.status}, ${html.length} caracteres`);
+    respuestas.push(html);
+  }
+  // enlaces a los PDF del boletín (BOyyyymmdd.pdf), los más recientes primero
+  const pdfs = [...new Set(respuestas.join('\n').match(/https?:\/\/[^"' ]+?BO\d{8}\.pdf/gi) ?? [])]
+    .map((u) => u.replace(/&amp;/g, '&'))
+    .sort((a, b) => (b.match(/BO(\d{8})/i)?.[1] ?? '').localeCompare(a.match(/BO(\d{8})/i)?.[1] ?? ''))
+    .slice(0, DIAS);
+  console.log(`boletín: ${pdfs.length} PDF encontrados`);
+  if (!pdfs.length) {
+    await app('/api/robot/avisos', { fuente: 'el_peruano', avisos: [], fin: true });
+    throw new Error('la lista del Boletín Oficial llegó vacía');
+  }
+  const avisos: { codigo: string; texto: string; url: string | null }[] = [];
+  for (const url of pdfs) {
+    try {
+      const r = await traer(url);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const doc = await getDocumentProxy(new Uint8Array(await r.arrayBuffer()));
+      const { text } = await extractText(doc, { mergePages: true });
+      const texto = String(text).replace(/\s+/g, ' ');
+      // cada aviso termina con su código de publicación
+      const partes = texto.split(/(\b\d{3}-\d{7}-\d\b)/);
+      let n = 0;
+      for (let i = 1; i < partes.length; i += 2) {
+        const cuerpo = partes[i - 1].slice(-12000).trim();
+        if (!/remate|subasta/i.test(cuerpo) || !/precio base|tasaci|base del remate|valor de tasaci/i.test(cuerpo)) continue;
+        avisos.push({ codigo: partes[i], texto: cuerpo, url });
+        n++;
+      }
+      console.log(`boletín ${url.split('/').pop()}: ${n} avisos de remate`);
+    } catch (e) {
+      console.log(`boletín: no se pudo leer ${url.split('/').pop()}: ${(e as Error).message}`);
+    }
+  }
+  let guardados = 0;
+  for (let i = 0; i < avisos.length; i += 8) {
+    const r = await app('/api/robot/avisos', { fuente: 'el_peruano', avisos: avisos.slice(i, i + 8), fin: i + 8 >= avisos.length });
+    guardados += Number(r.guardados ?? 0);
+  }
+  if (!avisos.length) await app('/api/robot/avisos', { fuente: 'el_peruano', avisos: [], fin: true });
+  console.log(`el_peruano (boletín): ${avisos.length} avisos de remate, ${guardados} fichas`);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });
