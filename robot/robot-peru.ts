@@ -17,8 +17,9 @@ import { parseDetalleRemaju, parsePortada } from '../src/fuentes/remaju';
 import type { RemateNuevo } from '../src/core/types';
 import { satLima } from '../src/fuentes/sat-lima';
 import { extractText, getDocumentProxy } from 'unpdf';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
-const VERSION = '11';
+const VERSION = '12';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
@@ -285,7 +286,10 @@ async function elPeruanoRemates() {
  */
 async function boletinOficial() {
   const BASE = 'https://diariooficial.elperuano.pe';
-  const DIAS = 3;
+  const DIAS = 7;
+  // avisos ya leídos en corridas anteriores (se guarda en la carpeta del robot) para no gastar IA dos veces
+  const ARCHIVO = 'avisos-leidos.json';
+  const leidos = new Set<string>(existsSync(ARCHIVO) ? JSON.parse(readFileSync(ARCHIVO, 'utf8')) : []);
   const r0 = await traer(`${BASE}/BoletinOficial`);
   const cookies = (r0.headers.getSetCookie?.() ?? []).map((c) => c.split(';')[0]).join('; ');
   const pagina = await r0.text();
@@ -344,6 +348,7 @@ async function boletinOficial() {
       for (let i = 1; i < partes.length; i += 2) {
         const cuerpo = partes[i - 1].slice(-12000).trim();
         if (!/remate|subasta/i.test(cuerpo) || !/precio base|tasaci|base del remate|valor de tasaci/i.test(cuerpo)) continue;
+        if (leidos.has(partes[i])) continue;
         avisos.push({ codigo: partes[i], texto: cuerpo, url });
         n++;
       }
@@ -356,8 +361,11 @@ async function boletinOficial() {
   await app('/api/robot/muestra', { url: 'elperuano-bo-diagnostico', status: 200, contenido: diag.join('\n').slice(0, 300_000) }).catch(() => {});
   let guardados = 0;
   for (let i = 0; i < avisos.length; i += 8) {
-    const r = await app('/api/robot/avisos', { fuente: 'el_peruano', avisos: avisos.slice(i, i + 8), fin: i + 8 >= avisos.length });
+    const lote = avisos.slice(i, i + 8);
+    const r = await app('/api/robot/avisos', { fuente: 'el_peruano', avisos: lote, fin: i + 8 >= avisos.length });
     guardados += Number(r.guardados ?? 0);
+    for (const a of lote) leidos.add(a.codigo);
+    try { writeFileSync(ARCHIVO, JSON.stringify([...leidos].slice(-5000))); } catch { /* sin permiso: se relee la próxima vez */ }
   }
   if (!avisos.length) await app('/api/robot/avisos', { fuente: 'el_peruano', avisos: [], fin: true });
   console.log(`el_peruano (boletín): ${avisos.length} avisos de remate, ${guardados} fichas`);
