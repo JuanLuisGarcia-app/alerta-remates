@@ -43,7 +43,8 @@ export async function recolectores(sb: SupabaseClient): Promise<{ lista: Recolec
 
 /** Corre los recolectores, guarda lo encontrado y anota el estado de cada fuente. */
 export async function correr(sb: SupabaseClient, ctx: Ctx, lista: Recolector[]): Promise<ResumenCorrida[]> {
-  const activas = new Set((ok(await sb.from('fuentes').select('id').eq('activa', true)) as { id: string }[]).map((r) => r.id));
+  // las fuentes que lee el robot de Perú no se corren desde Cloudflare
+  const activas = new Set((ok(await sb.from('fuentes').select('id').eq('activa', true).eq('via', 'worker')) as { id: string }[]).map((r) => r.id));
   const resumen: ResumenCorrida[] = [];
   for (const rec of lista) {
     if (!activas.has(rec.id)) continue;

@@ -87,5 +87,6 @@ export interface Env {
   EMAIL_FROM?: string;
   RESEND_API_KEY?: string;
   APP_URL?: string;
-  CONTACTO?: string;   // correo o web de contacto que va en el User-Agent de los robots
+  CONTACTO?: string;
+  ROBOT_TOKEN?: string; // clave compartida con el robot de Perú   // correo o web de contacto que va en el User-Agent de los robots
 }

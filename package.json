@@ -7,7 +7,8 @@
     "test": "vitest run",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "tipos": "tsc -p ."
+    "tipos": "tsc -p .",
+    "robot": "node scripts/construir-robot.mjs"
   },
   "keywords": [],
   "author": "",

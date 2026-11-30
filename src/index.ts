@@ -5,7 +5,7 @@ import { ok, supabaseServicio } from './core/db';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { idEstable, sinTildes } from './core/normalize';
 import { guardarRemate } from './core/store';
-import type { Ctx, Env } from './core/types';
+import type { Ctx, Env, RemateNuevo } from './core/types';
 import { procesarAporte } from './fuentes/aportes';
 import { avisosDeRemate } from './fuentes/el-peruano';
 import { porCodigos, porIa } from './fuentes/catalogos-pdf';
@@ -180,6 +180,40 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
       ctxW.waitUntil(procesarAporteGuardado(env, sb, id).catch((e) => console.log('aporte', e)));
       return json({ ok: true, id, mensaje: 'Gracias. Lo revisamos y, si es un remate, aparecerá en la app.' });
     }
+  }
+
+  // ---------- robot de Perú ----------
+  if (ruta.startsWith('/api/robot/')) {
+    if (!env.ROBOT_TOKEN || req.headers.get('X-Robot-Token') !== env.ROBOT_TOKEN) return error('No autorizado', 401);
+    if (m === 'GET' && ruta === '/api/robot/tareas') {
+      const fuentes = (ok(await sb.from('fuentes').select('id').eq('activa', true).eq('via', 'robot_peru')) as { id: string }[]).map((f) => f.id);
+      const muestras = (ok(await sb.from('robot_muestras').select('url').eq('pendiente', true)) as { url: string }[]).map((x) => x.url);
+      return json({ fuentes, muestras });
+    }
+    if (m === 'POST' && ruta === '/api/robot/remates') {
+      const b = await req.json<{ fuente: string; items: RemateNuevo[]; error?: string }>();
+      const fuente = ok(await sb.from('fuentes').select('id').eq('id', b.fuente).eq('via', 'robot_peru').maybeSingle());
+      if (!fuente) return error('Fuente no asignada al robot', 400);
+      const nuevos: string[] = []; const rebajas: string[] = [];
+      for (const it of (b.items ?? []).slice(0, 2000)) {
+        if (!it?.titulo || !it?.clave_externa) continue;
+        const g = await guardarRemate(sb, { ...it, fuente_id: b.fuente });
+        if (g.cambio === 'nuevo') nuevos.push(g.id);
+        if (g.cambio === 'rebaja') rebajas.push(g.id);
+      }
+      ok(await sb.from('fuentes').update({
+        ultima_corrida: new Date().toISOString(), ultimo_estado: b.error ? `error: ${b.error.slice(0, 250)}` : 'ok', ultimos_nuevos: nuevos.length,
+      }).eq('id', b.fuente));
+      ok(await sb.from('robot_corridas').insert({ fuente: b.fuente, encontrados: b.items?.length ?? 0, error: b.error ?? null }));
+      ctxW.waitUntil(cruzar(sb, nuevos, rebajas).then((a) => avisarInmediatos(env, a)));
+      return json({ ok: true, nuevos: nuevos.length, rebajas: rebajas.length });
+    }
+    if (m === 'POST' && ruta === '/api/robot/muestra') {
+      const b = await req.json<{ url: string; status: number; contenido: string }>();
+      ok(await sb.from('robot_muestras').update({ pendiente: false, status: b.status, contenido: String(b.contenido ?? '').slice(0, 400_000), actualizado: new Date().toISOString() }).eq('url', b.url));
+      return json({ ok: true });
+    }
+    return error('Ruta no encontrada', 404);
   }
 
   // ---------- administración ----------

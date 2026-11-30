@@ -101,3 +101,20 @@ src/alertas/          Motor de coincidencias y correos
 web/                  App instalable y panel de administración
 test/                 Pruebas con muestras
 ```
+
+## Robot de Perú
+
+REMAJU y SAT Lima no aceptan conexiones desde fuera del Perú, y los servidores de Cloudflare están en el extranjero. Para esas fuentes, un robot pequeño corre en un servidor en Perú (el mismo de BuenaPro) a las 5:40 a. m. y 5:40 p. m. y manda lo encontrado a la app.
+
+- No recibe conexiones: solo hace pedidos de salida a las webs del Estado y a la app.
+- Se identifica como "AlertaRemates" y espera 3 segundos entre página y página.
+- Cada vez que corre descarga su última versión desde la app (`/robot/robot-peru.mjs`), así que se actualiza solo con cada cambio en GitHub.
+- La app le indica qué fuentes correr (`fuentes.via = 'robot_peru'`) y qué páginas guardar como muestra para ajustar lectores (`robot_muestras`).
+
+Instalación (una sola vez, en el servidor):
+
+```bash
+curl -fsSL https://alerta-remates.inversionesgeneralesakg.workers.dev/robot/instalar.sh | sudo ROBOT_TOKEN=<clave> bash
+```
+
+La clave es el secreto `ROBOT_TOKEN` del Worker. Para regenerar el archivo del robot después de cambiar su código: `npm run robot`.
