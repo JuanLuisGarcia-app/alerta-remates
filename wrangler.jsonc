@@ -4,8 +4,10 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "assets": { "directory": "./web", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "assets": { "directory": "./web", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/img/*"] },
   "ai": { "binding": "AI" },
+  // fotos referenciales generadas con IA (portada y tipos de bien)
+  "kv_namespaces": [{ "binding": "IMG", "id": "131a794624154bc88a435df5365970c2" }],
   "triggers": {
     // 11:00 UTC = 6 a. m. Lima (recolección diaria); 23:00 UTC = 6 p. m. Lima (segunda pasada)
     // lunes 13:00 UTC = 8 a. m. Lima (resumen semanal del plan gratis)

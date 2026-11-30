@@ -94,30 +94,49 @@ function ilustracion(tipo, clave = '', mini = false, ajuste = 'slice') {
   return caja.firstChild;
 }
 
+const TIPO_FOTO = { casa: 'casa', departamento: 'departamento', terreno: 'terreno', local: 'local', oficina: 'oficina', estacionamiento: 'estacionamiento',
+  deposito: 'deposito', vehiculo: 'vehiculo', maquinaria: 'maquinaria', mercaderia: 'mercaderia', otro: 'deposito' };
+
+/**
+ * La mejor imagen disponible para un remate, en este orden: foto propia del aviso,
+ * vista satelital de la zona (si se ubicó por dirección o distrito), foto referencial
+ * del tipo de bien y, si nada carga, el dibujo.
+ */
 function foto(r, clase = 'foto') {
   const caja = h('div', { class: clase });
   const ajuste = clase === 'foto' ? 'slice' : 'meet';
-  const zona = !r.imagen_url && config.mapboxToken && r.lat != null && r.lon != null;
-  if (zona) {
-    // vista satelital de la zona: más cerca cuanto más precisa es la ubicación
-    const zoom = { direccion: 17, distrito: 14, provincia: 11, departamento: 8 }[r.geo_precision] ?? 13;
+  const dibujo = () => ilustracion(r.tipo_bien, r.id, false, ajuste);
+  const referencial = () => {
+    const img = h('img', { src: `/img/${TIPO_FOTO[r.tipo_bien] || 'deposito'}.jpg`, alt: '', loading: 'lazy', decoding: 'async' });
+    img.addEventListener('error', () => { img.replaceWith(dibujo()); caja.querySelector('.zona')?.remove(); });
+    return [img, h('span', { class: 'zona', title: 'Imagen ilustrativa del tipo de bien, no del inmueble del remate' }, 'Foto referencial')];
+  };
+  const precisa = r.lat != null && r.lon != null && config.mapboxToken && ['direccion', 'distrito'].includes(r.geo_precision);
+  if (r.imagen_url) {
+    const img = h('img', { src: r.imagen_url, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+    img.addEventListener('error', () => img.replaceWith(...referencial()));
+    caja.append(img);
+  } else if (precisa) {
+    const zoom = r.geo_precision === 'direccion' ? 17 : 14;
     const [w, hh] = clase === 'foto' ? [400, 300] : [1000, 380];
     const pin = r.geo_precision === 'direccion' ? `pin-l+c8372d(${r.lon},${r.lat})/` : '';
     const img = h('img', { src: `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/static/${pin}${r.lon},${r.lat},${zoom},0/${w}x${hh}@2x?access_token=${config.mapboxToken}&logo=false`,
       alt: `Vista satelital de ${lugar(r)}`, loading: 'lazy', decoding: 'async' });
-    img.addEventListener('error', () => img.replaceWith(ilustracion(r.tipo_bien, r.id, false, ajuste)));
-    caja.append(img, h('span', { class: 'zona', title: r.geo_precision === 'direccion' ? 'Ubicación aproximada según la dirección del aviso' : 'Vista general del distrito o provincia, no del inmueble' },
-      r.geo_precision === 'direccion' ? 'Vista de la zona' : `Vista de ${nombrePropio(r.distrito || r.provincia || r.departamento || (r.titulo.match(/[–-]\s*([^–-]+)$/)?.[1] ?? 'la zona'))}`),
+    img.addEventListener('error', () => { caja.querySelectorAll('.zona, .creditos').forEach((x) => x.remove()); img.replaceWith(...referencial()); });
+    caja.append(img, h('span', { class: 'zona', title: r.geo_precision === 'direccion' ? 'Ubicación aproximada según la dirección del aviso' : 'Vista general del distrito, no del inmueble' },
+      r.geo_precision === 'direccion' ? 'Vista de la zona' : `Vista de ${nombrePropio(r.distrito || 'la zona')}`),
       h('span', { class: 'creditos' }, '© Mapbox © OpenStreetMap'));
-  } else if (r.imagen_url) {
-    const img = h('img', { src: r.imagen_url, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
-    img.addEventListener('error', () => img.replaceWith(ilustracion(r.tipo_bien, r.id, false, ajuste)));
-    caja.append(img);
-  } else caja.append(ilustracion(r.tipo_bien, r.id, false, ajuste));
+  } else caja.append(...referencial());
   const s = sello(r);
   if (s) caja.append(s);
   return caja;
 }
+
+/** Las tarjetas aparecen suavemente al entrar en pantalla (no se repite al volver a pasar). */
+const observador = 'IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  ? new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('visible'); observador.unobserve(e.target); } }), { rootMargin: '0px 0px -40px 0px' })
+  : null;
+const revelar = (el, i = 0) => { if (observador) { el.classList.add('aparece'); el.style.setProperty('--i', String(i % 6)); observador.observe(el); } return el; };
 
 /** Sello de tinta con los días que faltan para el remate o el cierre de inscripción. */
 function sello(r) {
@@ -147,13 +166,19 @@ async function vistaBuscar() {
   const cuenta = h('span', { class: 'cuenta' }, '…');
   const regiones = h('span', { class: 'cuenta' }, '…');
   const pila = h('div', { class: 'pila' });
+  const cinta = h('a', { class: 'cinta oculto', href: '#/' });
   const vitrina = h('div', { class: 'vitrina' }, pila, escenaMartillo());
 
   const pintarTipos = (porTipo = {}) => {
-    const lista = [['', 'Todo', null], ...Object.entries(TIPOS).filter(([k]) => porTipo[k]).map(([k, t]) => [k, t, porTipo[k]])];
-    tipos.replaceChildren(...lista.map(([k, t, n]) => h('button', { type: 'button', class: 'tipo', 'aria-pressed': String(f.tipo.value === k),
-      onclick: (ev) => { f.tipo.value = k; tipos.querySelectorAll('.tipo').forEach((b) => b.setAttribute('aria-pressed', String(b === ev.currentTarget))); buscar(); } },
-      k ? ilustracion(k, '', true) : null, t, n ? h('span', { class: 'n' }, n) : null)));
+    const total = Object.values(porTipo).reduce((a, b) => a + b, 0);
+    const lista = [['', 'Todo', total || null], ...Object.entries(TIPOS).filter(([k]) => porTipo[k]).sort((a, b) => porTipo[b[0]] - porTipo[a[0]]).map(([k, t]) => [k, t, porTipo[k]])];
+    tipos.replaceChildren(...lista.map(([k, t, n]) => {
+      const img = h('img', { src: `/img/${k ? (TIPO_FOTO[k] || 'deposito') : 'portada'}.jpg`, alt: '', loading: 'lazy' });
+      img.addEventListener('error', () => img.replaceWith(ilustracion(k || 'otro', k)));
+      return h('button', { type: 'button', class: 'tipo', 'aria-pressed': String(f.tipo.value === k),
+        onclick: (ev) => { f.tipo.value = k; tipos.querySelectorAll('.tipo').forEach((b) => b.setAttribute('aria-pressed', String(b === ev.currentTarget))); buscar(); resultados.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+        img, h('span', { class: 'tipo-txt' }, h('strong', {}, t), n ? h('small', {}, `${n.toLocaleString('es-PE')} vigentes`) : null));
+    }));
   };
 
   const esqueletos = () => h('div', { class: 'lista' }, Array.from({ length: 6 }, () => h('div', { class: 'tarjeta esqueleto' },
@@ -170,7 +195,7 @@ async function vistaBuscar() {
       resultados.replaceChildren(
         h('div', { class: 'resumen' }, h('span', {}, h('strong', {}, d.total.toLocaleString('es-PE')), d.total === 1 ? ' remate vigente' : ' remates vigentes'),
           h('a', { href: '#/alertas', class: 'boton sec' }, 'Avisarme de remates como estos')),
-        d.resultados.length ? h('div', { class: 'lista' }, d.resultados.map(tarjeta))
+        d.resultados.length ? h('div', { class: 'lista' }, d.resultados.map((r, i) => revelar(tarjeta(r), i)))
           : h('div', { class: 'vacio' }, h('p', {}, 'Ningún remate vigente coincide con tu búsqueda.'),
             h('a', { href: '#/alertas', class: 'boton' }, 'Crear una alerta y recibir el próximo')),
       );
@@ -182,7 +207,8 @@ async function vistaBuscar() {
     h('section', { class: 'portada' }, h('div', { class: 'portada-in' },
       h('div', {},
         h('h1', {}, 'Los remates del Perú, antes que nadie'),
-        h('p', {}, 'Hoy hay ', cuenta, ' remates vigentes en ', regiones, ' departamentos: Poder Judicial, SUNAT, El Peruano, entidades del Estado y bancos.')),
+        h('p', {}, 'Hoy hay ', cuenta, ' remates vigentes en ', regiones, ' departamentos: Poder Judicial, SUNAT, El Peruano, entidades del Estado y bancos.'),
+        cinta),
       vitrina)),
     h('form', { class: 'filtros', onsubmit: buscar, onchange: buscar },
       h('label', { class: 'q' }, 'Dónde o qué buscas', f.q), h('label', {}, 'Departamento', f.departamento),
@@ -197,6 +223,7 @@ async function vistaBuscar() {
     contar(cuenta, d.total); contar(regiones, Object.keys(d.por_departamento).length);
     pintarTipos(d.por_tipo);
     // tres remates reales (foto del aviso o vista satelital) en la portada
+    girarCinta(cinta, d.destacados || []);
     const reales = (d.destacados || []).slice(0, 3);
     if (reales.length) {
       vitrina.classList.add('con-fotos');
@@ -204,6 +231,21 @@ async function vistaBuscar() {
         foto(r), h('span', { class: 'carta-pie' }, h('b', {}, soles(r.precio_base, r.moneda)), ' ', lugar(r).split(',')[0]))));
     }
   }).catch(() => { cuenta.textContent = 'cientos de'; regiones.textContent = 'varios'; });
+}
+
+/** Cinta con los remates recién publicados: cambia cada 4 segundos (quieta si se piden menos animaciones). */
+function girarCinta(el, lista) {
+  if (!lista.length) return;
+  let i = 0;
+  const mostrar = () => {
+    const r = lista[i % lista.length]; i++;
+    el.href = `#/remate/${r.id}`;
+    el.replaceChildren(h('span', { class: 'punto', 'aria-hidden': 'true' }), h('span', { class: 'cinta-txt' }, 'Recién publicado: ', h('b', {}, tituloBonito(r.titulo).slice(0, 60)), ` · ${lugar(r).split(',')[0]} · ${soles(r.precio_base, r.moneda)}`));
+    el.classList.remove('oculto'); el.classList.remove('cambia'); void el.offsetWidth; el.classList.add('cambia');
+  };
+  mostrar();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || lista.length < 2) return;
+  const t = setInterval(() => { if (!document.body.contains(el)) return clearInterval(t); mostrar(); }, 4000);
 }
 
 /** El número sube de 0 al total, una sola vez, al abrir la portada. */

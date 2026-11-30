@@ -12,6 +12,7 @@ import { CATALOGOS_BBVA, ENTIDAD_BBVA, porCodigos, porIa } from './fuentes/catal
 import { extraerBienes } from './core/extraer';
 import { geocodificarPendientes } from './core/geo';
 import { crearSuscripcion, procesarAvisoMp } from './core/pagos';
+import { FOTOS, generarFoto, servirFoto } from './core/fotos';
 import { completarDesdeAviso } from './core/avisos';
 import { textoPdf } from './core/pdf';
 import { correr, recolectores } from './fuentes/index';
@@ -99,7 +100,7 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
 
   // configuración pública para que la web inicie sesión con Supabase
   if (m === 'GET' && ruta === '/api/config') {
-    return json({ supabaseUrl: env.SUPABASE_URL, supabaseAnonKey: env.SUPABASE_ANON_KEY, appUrl: env.APP_URL ?? url.origin, mapboxToken: env.MAPBOX_TOKEN ?? null, pagos: Boolean(env.MP_ACCESS_TOKEN) });
+    return json({ supabaseUrl: env.SUPABASE_URL, supabaseAnonKey: env.SUPABASE_ANON_KEY, appUrl: env.APP_URL ?? url.origin, mapboxToken: env.MAPBOX_TOKEN ?? null, pagos: Boolean(env.MP_ACCESS_TOKEN), fotos: Object.keys(FOTOS) });
   }
 
   const sb = supabaseServicio(env);
@@ -335,6 +336,12 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
     const ap = ruta.match(/^\/api\/admin\/aportes\/([\w-]+)\/procesar$/);
     if (m === 'POST' && ap) return json(await procesarAporteGuardado(env, sb, ap[1]));
 
+    if (m === 'POST' && ruta === '/api/admin/foto') {
+      // vuelve a generar una foto referencial (otra semilla) si la anterior no gustó
+      const clave = url.searchParams.get('clave') ?? '';
+      const bytes = await generarFoto(env, clave, Math.floor(Math.random() * 1e9));
+      return json({ ok: true, clave, bytes });
+    }
     if (m === 'POST' && ruta === '/api/admin/geo') {
       const log: string[] = [];
       const n = await geocodificarPendientes(sb, uaGeo(env), Math.min(150, Number(url.searchParams.get('max') ?? 100) || 100), (x) => log.push(x));
@@ -452,6 +459,8 @@ export function fichaRiesgo(r: Record<string, unknown>) {
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
+    const img = url.pathname.match(/^\/img\/([a-z]+\.jpg)$/);
+    if (img) return servirFoto(env, img[1]);
     if (url.pathname.startsWith('/api/')) {
       try { return await api(req, env, ctx); } catch (e) { console.log(e); return error('Error interno', 500); }
     }

@@ -31,6 +31,10 @@
       <p style="margin-top:10px"><button id="geo" class="sec">Ubicar remates en el mapa (100 por vez)</button></p>
       <pre id="salida" class="caja" style="white-space:pre-wrap;max-height:300px;overflow:auto;margin-top:10px"></pre>
 
+      <h2>Fotos referenciales</h2>
+      <p class="sub">Se usan en la portada y en los remates que no traen foto propia. Si alguna no te gusta, pulsa "Cambiar" y la IA hace otra.</p>
+      <div id="fotos" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px"></div>
+
       <h2>Procesar un boletín o PDF a mano</h2>
       <p class="sub">Para fuentes que no dejan entrar a robots (BBVA) o cuando el boletín no se encuentra solo: descarga el PDF y súbelo aquí.</p>
       <form id="subirpdf" class="form" style="max-width:760px">
@@ -126,6 +130,16 @@
       try { const r = await api('/api/admin/geo', { method: 'POST' }); $('#salida').textContent = `Ubicados: ${r.ubicados}\n` + r.log.join('\n'); }
       catch (e) { $('#salida').textContent = 'Error: ' + e.message; }
     };
+    async function pintarFotos() {
+      const cfg = await fetch('/api/config').then((r) => r.json());
+      $('#fotos').replaceChildren(...(cfg.fotos || []).map((k) => {
+        const img = el('img'); img.src = `/img/${k}.jpg?v=${Date.now()}`; img.style.cssText = 'width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:#e3ebe8';
+        const b = el('button', 'Cambiar'); b.className = 'sec'; b.style.width = '100%';
+        b.onclick = async () => { b.disabled = true; b.textContent = 'Generando…'; try { await api(`/api/admin/foto?clave=${k}`, { method: 'POST' }); img.src = `/img/${k}.jpg?v=${Date.now()}`; } catch (e) { alert(e.message); } b.disabled = false; b.textContent = 'Cambiar'; };
+        const c = el('div'); c.append(img, el('div', k, { className: 'meta' }), b); return c;
+      }));
+    }
+    pintarFotos();
     $('#procesar').onclick = async () => {
       try { const r = await api('/api/admin/boletin', { method: 'POST', body: { url: $('#boletin').value } }); alert(`${r.avisos} avisos, ${r.guardados} fichas guardadas`); cargar(); }
       catch (e) { alert(e.message); }
