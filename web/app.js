@@ -8,7 +8,11 @@ const config = await fetch('/api/config').then((r) => r.json());
 const supabase = createClient(config.supabaseUrl, config.supabaseAnonKey, { auth: { persistSession: true, detectSessionInUrl: true, flowType: 'pkce' } });
 let sesion = (await supabase.auth.getSession()).data.session;
 // al volver del enlace del correo (?code=…&entrar=1) limpiamos la dirección y vamos a las alertas
-if (new URLSearchParams(location.search).has('entrar')) history.replaceState(null, '', '/#/alertas');
+if (new URLSearchParams(location.search).has('entrar')) {
+  let destino = '/#/alertas';
+  try { destino = localStorage.getItem('ar_volver') || destino; localStorage.removeItem('ar_volver'); } catch { /* sin almacenamiento */ }
+  history.replaceState(null, '', destino);
+}
 supabase.auth.onAuthStateChange((_e, s) => { sesion = s; });
 const PRECIO_PRO = 'S/ 29.90 al mes';
 
@@ -434,7 +438,7 @@ function vistaPlanes() {
   const estadoPago = h('div', {}, volvio ? mensaje('Gracias. Mercado Pago nos avisará en unos minutos y tu plan Pro se activará solo. Puedes verlo en "Mis alertas".') : null);
   const botonPro = config.pagos
     ? h('button', { type: 'button', onclick: async (e) => {
-        if (!token()) { vistaEntrar('Entra con tu correo para suscribirte. Usa el mismo correo de tu cuenta de Mercado Pago.'); return; }
+        if (!token()) { try { localStorage.setItem('ar_volver', '/#/planes'); } catch { /* sin almacenamiento */ } vistaEntrar('Primero entra con tu correo. Al abrir el enlace volverás aquí para suscribirte.'); return; }
         e.target.disabled = true; e.target.textContent = 'Abriendo Mercado Pago…';
         try { const r = await api('/api/pro/suscribir', { method: 'POST' }); location.href = r.url; }
         catch (err) { e.target.disabled = false; e.target.textContent = 'Suscribirme con Mercado Pago'; estadoPago.replaceChildren(mensaje(err.message, true)); }
