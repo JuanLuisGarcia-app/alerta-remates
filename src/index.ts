@@ -10,6 +10,7 @@ import { procesarAporte } from './fuentes/aportes';
 import { avisosDeRemate } from './fuentes/el-peruano';
 import { CATALOGOS_BBVA, ENTIDAD_BBVA, porCodigos, porIa } from './fuentes/catalogos-pdf';
 import { extraerBienes } from './core/extraer';
+import { completarDesdeAviso } from './core/avisos';
 import { textoPdf } from './core/pdf';
 import { correr, recolectores } from './fuentes/index';
 
@@ -231,15 +232,18 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
       const nuevos: string[] = []; const rebajas: string[] = []; let guardados = 0;
       for (const a of (b.avisos ?? []).slice(0, 20)) {
         if (!a?.texto || (!b.modalidad && !/remat|subasta/i.test(a.texto))) continue;
-        const { bienes } = await extraerBienes(a.texto, ai);
+        const { bienes: crudos } = await extraerBienes(a.texto, ai);
+        // precios en tablas "BIEN n", fechas 28/11/2026 y clave por contenido (avisos repetidos en varios días)
+        const bienes = completarDesdeAviso(a.texto, crudos);
         for (const [i, bien] of bienes.entries()) {
           // un aviso oficial con precio y lugar se publica directo; si falta algo, queda por revisar
           // (sin fecha clara se vence solo a los 60 días: ver vencer_pasados)
           const precio = Number(bien.precio_base ?? 0) > 0 || Number(bien.precio_tasacion ?? 0) > 0;
           const lugar = Boolean(bien.departamento || bien.provincia || bien.distrito);
           const completo = precio && lugar;
+          const { clave: _c, ...datos } = bien;
           const g = await guardarRemate(sb, {
-            ...bien, fuente_id: b.fuente, clave_externa: `${a.codigo}-${i}`, url_fuente: a.url ?? 'https://diariooficial.elperuano.pe/RematesJudiciales',
+            ...datos, fuente_id: b.fuente, clave_externa: b.fuente === 'el_peruano' ? bien.clave : `${a.codigo}-${i}`, url_fuente: a.url ?? 'https://diariooficial.elperuano.pe/RematesJudiciales',
             modalidad: b.modalidad ?? bien.modalidad ?? 'Judicial', entidad: bien.entidad ?? b.entidad ?? null, revisado: completo, confianza: completo ? 0.8 : 0.6,
           });
           guardados++;

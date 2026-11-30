@@ -20,7 +20,7 @@ import { tarjetaAdjudicado } from '../src/fuentes/bbva-adjudicados';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
-const VERSION = '14';
+const VERSION = '15';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
@@ -297,7 +297,7 @@ async function boletinOficial() {
   const BASE = 'https://diariooficial.elperuano.pe';
   const DIAS = 7;
   // avisos ya leídos en corridas anteriores (se guarda en la carpeta del robot) para no gastar IA dos veces
-  const ARCHIVO = 'avisos-leidos.json';
+  const ARCHIVO = 'avisos-leidos-v2.json';
   const leidos = new Set<string>(existsSync(ARCHIVO) ? JSON.parse(readFileSync(ARCHIVO, 'utf8')) : []);
   const r0 = await traer(`${BASE}/BoletinOficial`);
   const cookies = (r0.headers.getSetCookie?.() ?? []).map((c) => c.split(';')[0]).join('; ');
