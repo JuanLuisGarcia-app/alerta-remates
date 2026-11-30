@@ -15,7 +15,7 @@ import type { RemateNuevo } from '../src/core/types';
 import { satLima } from '../src/fuentes/sat-lima';
 import { extractText, getDocumentProxy } from 'unpdf';
 
-const VERSION = '8';
+const VERSION = '9';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
@@ -303,15 +303,23 @@ async function boletinOficial() {
     console.log(`boletín ${nombre}: ${r.status}, ${html.length} caracteres`);
     respuestas.push(html);
   }
-  // enlaces a los PDF del boletín (BOyyyymmdd.pdf), los más recientes primero
-  const pdfs = [...new Set(respuestas.join('\n').match(/https?:\/\/[^"' ]+?BO\d{8}\.pdf/gi) ?? [])]
-    .map((u) => u.replace(/&amp;/g, '&'))
-    .sort((a, b) => (b.match(/BO(\d{8})/i)?.[1] ?? '').localeCompare(a.match(/BO(\d{8})/i)?.[1] ?? ''))
-    .slice(0, DIAS);
+  // la lista enlaza a un visor (busquedas.elperuano.pe/cuadernillo/BO/AAAAMMDD) que carga el PDF
+  const visores = [...new Set(respuestas.join('\n').match(/https?:\/\/busquedas\.elperuano\.pe\/cuadernillo\/BO\/\d{8}/gi) ?? [])]
+    .sort((a, b) => b.slice(-8).localeCompare(a.slice(-8))).slice(0, DIAS);
+  const pdfs: string[] = [];
+  for (const [i, visor] of visores.entries()) {
+    const r = await traer(visor);
+    const html = (await r.text()).replace(/\\u002F/gi, '/').replace(/\\\//g, '/');
+    if (i === 0) await app('/api/robot/muestra', { url: 'elperuano-bo-visor', status: r.status, contenido: html.slice(0, 300_000) }).catch(() => {});
+    const pdf = html.match(/(?:https?:\/\/busquedas\.elperuano\.pe)?\/api\/archivo\/file\/[^"'\s<>]+?\.pdf/i)?.[0]
+      ?? html.match(/https?:\/\/[^"'\s<>]+?BO\d{8}[^"'\s<>]*?\.pdf/i)?.[0];
+    console.log(`boletín ${visor.slice(-8)}: ${r.status}, pdf ${pdf ? 'encontrado' : 'no encontrado'}`);
+    if (pdf) pdfs.push(new URL(pdf, 'https://busquedas.elperuano.pe').toString());
+  }
   console.log(`boletín: ${pdfs.length} PDF encontrados`);
   if (!pdfs.length) {
     await app('/api/robot/avisos', { fuente: 'el_peruano', avisos: [], fin: true });
-    throw new Error('la lista del Boletín Oficial llegó vacía');
+    throw new Error(visores.length ? 'no se encontró el PDF dentro del visor del Boletín Oficial' : 'la lista del Boletín Oficial llegó vacía');
   }
   const avisos: { codigo: string; texto: string; url: string | null }[] = [];
   for (const url of pdfs) {
