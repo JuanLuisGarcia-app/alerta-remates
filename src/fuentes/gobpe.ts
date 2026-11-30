@@ -84,12 +84,15 @@ export async function bienesDeNota(
   const cuerpo = textoDe(d.querySelector('article, main, .container') ?? d);
   if (RESULTADO.test(titulo)) return [];
   const hoyIso = ctx.hoy.toISOString().slice(0, 10);
-  const publicada = fechaPublicacion(cuerpo);
+  const meta = html.match(/(?:article:published_time|datePublished)["']?\s*(?:content=|:)\s*["']([0-9]{4}-[0-9]{2}-[0-9]{2})/i)?.[1]
+    ?? d.querySelector('time[datetime]')?.getAttribute('datetime')?.slice(0, 10) ?? null;
+  const publicada = fechaPublicacion(cuerpo) ?? meta;
   let evento = fechaDelEvento(titulo, cuerpo.replace(publicada ? /\d{1,2}\s+de\s+[a-zé]+\s+de\s+\d{4}\s*-\s*\d{1,2}:\d{2}[^\n]*/i : /$^/, ''), ctx.hoy);
   // un evento "29 de abril" sin año, publicado en diciembre, es del año siguiente
   if (evento && publicada && evento < publicada) evento = evento.replace(/^\d{4}/, String(Number(evento.slice(0, 4)) + 1));
   if (evento && evento.slice(0, 10) < hoyIso) return [];
-  if (!evento && publicada && (ctx.hoy.getTime() - new Date(publicada).getTime()) > 45 * 864e5) return [];
+  // sin fecha del evento: solo si la nota es reciente (y si tampoco se sabe cuándo se publicó, se descarta)
+  if (!evento && (!publicada || (ctx.hoy.getTime() - new Date(publicada).getTime()) > 45 * 864e5)) return [];
 
   const tipoGeneral = /veh[ií]culo|auto|camionet/i.test(titulo) ? 'vehiculo' : /inmueble|predio|terreno|casa|departamento/i.test(titulo) ? 'terreno' : 'otro';
   // si el anuncio nombra varias regiones ("Lima, Junín y Arequipa") no lo pegamos a una sola

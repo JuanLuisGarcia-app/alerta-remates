@@ -195,7 +195,7 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
       return json({ fuentes, muestras, remaju_con_detalle: conDetalle, pdfs });
     }
     if (m === 'POST' && ruta === '/api/robot/remates') {
-      const b = await req.json<{ fuente: string; items: RemateNuevo[]; error?: string }>();
+      const b = await req.json<{ fuente: string; items: RemateNuevo[]; error?: string; lista_completa?: boolean }>();
       const fuente = ok(await sb.from('fuentes').select('id').eq('id', b.fuente).eq('via', 'robot_peru').maybeSingle());
       if (!fuente) return error('Fuente no asignada al robot', 400);
       const nuevos: string[] = []; const rebajas: string[] = [];
@@ -207,6 +207,13 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
         const g = await guardarRemate(sb, { ...it, fuente_id: b.fuente });
         if (g.cambio === 'nuevo') nuevos.push(g.id);
         if (g.cambio === 'rebaja') rebajas.push(g.id);
+      }
+      // catálogos de venta: lo que ya no aparece en la lista se dio de baja (se vendió o se retiró)
+      if (b.lista_completa && !b.error && (b.items?.length ?? 0) > 0) {
+        const vivos = new Set(b.items.map((i) => i.clave_externa));
+        const previos = ok(await sb.from('remates').select('id, clave_externa').eq('fuente_id', b.fuente).eq('estado', 'vigente')) as { id: string; clave_externa: string }[];
+        const bajas = previos.filter((p) => !vivos.has(p.clave_externa)).map((p) => p.id);
+        if (bajas.length) ok(await sb.from('remates').update({ estado: 'vencido' }).in('id', bajas));
       }
       ok(await sb.from('fuentes').update({
         ultima_corrida: new Date().toISOString(), ultimo_estado: b.error ? `error: ${b.error.slice(0, 250)}` : 'ok', ultimos_nuevos: nuevos.length,
