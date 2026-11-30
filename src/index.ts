@@ -226,8 +226,11 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
         if (!a?.texto || !/remat|subasta/i.test(a.texto)) continue;
         const { bienes } = await extraerBienes(a.texto, ai);
         for (const [i, bien] of bienes.entries()) {
-          // un aviso oficial con precio, lugar y fecha se publica directo; si falta algo, queda por revisar
-          const completo = bien.precio_base != null && Boolean(bien.departamento) && Boolean(bien.fecha_remate);
+          // un aviso oficial con precio y lugar se publica directo; si falta algo, queda por revisar
+          // (sin fecha clara se vence solo a los 60 días: ver vencer_pasados)
+          const precio = Number(bien.precio_base ?? 0) > 0 || Number(bien.precio_tasacion ?? 0) > 0;
+          const lugar = Boolean(bien.departamento || bien.provincia || bien.distrito);
+          const completo = precio && lugar;
           const g = await guardarRemate(sb, {
             ...bien, fuente_id: b.fuente, clave_externa: `${a.codigo}-${i}`, url_fuente: a.url ?? 'https://diariooficial.elperuano.pe/RematesJudiciales',
             modalidad: bien.modalidad ?? 'Judicial', revisado: completo, confianza: completo ? 0.8 : 0.6,
