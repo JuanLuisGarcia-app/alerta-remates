@@ -207,7 +207,7 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
         url: (form.get('url') as string) || null, texto: (form.get('texto') as string) || null, archivo_key: key,
       }));
       ctxW.waitUntil(procesarAporteGuardado(env, sb, id).catch((e) => console.log('aporte', e)));
-      return json({ ok: true, id, mensaje: 'Gracias. Lo revisamos y, si es un remate, aparecerá en la app.' });
+      return json({ ok: true, id, mensaje: 'Gracias. Lo leemos en unos segundos y, si es un remate con datos suficientes, aparecerá en la app.' });
     }
   }
 
@@ -435,7 +435,11 @@ async function procesarAporteGuardado(env: Env, sb: SupabaseClient, id: string) 
   }
   const items = await procesarAporte({ ...a, archivo }, crearCtx(env));
   const ids: string[] = [];
-  for (const it of items) ids.push((await guardarRemate(sb, it)).id);
+  // también sin revisión manual: con los mismos criterios que los avisos del Boletín
+  for (const it of items) {
+    if (decidirAviso(completar(it), new Date()) === 'descartar') continue;
+    ids.push((await guardarRemate(sb, { ...it, revisado: true, confianza: 0.6 })).id);
+  }
   ok(await sb.from('aportes').update({ estado: ids.length ? 'procesado' : 'rechazado', remate_id: ids[0] ?? null }).eq('id', id));
   return { remates: ids.length, ids };
 }
