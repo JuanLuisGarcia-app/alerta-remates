@@ -100,7 +100,9 @@ const REGLAS_TIPO: [RegExp, TipoBien][] = [
 ];
 
 export function detectarTipo(texto: string): TipoBien {
-  const t = sinTildes(texto.toLowerCase());
+  // "provincia y departamento de Lima" o "distrito de…" describen el lugar, no el tipo de bien
+  const t = sinTildes(texto.toLowerCase())
+    .replace(/(provincia\s+y\s+)?departamento\s+(de(l)?\s+)?[a-z ]{3,30}/g, ' ');
   for (const [re, tipo] of REGLAS_TIPO) if (re.test(t)) return tipo;
   if (/inmueble|predio|partida electronica/.test(t)) return 'terreno';
   return 'otro';

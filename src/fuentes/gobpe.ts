@@ -45,26 +45,59 @@ export function notasDeListado(html: string, base: string, palabras: RegExp): { 
   return [...vistos.values()];
 }
 
+const RESULTADO = /recaud|realiz[oó]|adjudic[oó]|subast[oó]|culmin|vendi[oó]|logr[oó]/i;
+
+/** Fecha del evento: la primera fecha "día de mes" que aparece en el título o el cuerpo. */
+function fechaDelEvento(titulo: string, cuerpo: string, hoy: Date): string | null {
+  for (const t of [titulo, cuerpo]) {
+    const m = t.match(/(\d{1,2})\s+(?:y\s+\d{1,2}\s+)?de\s+([a-zé]+)(?:\s+de(?:l)?\s+(\d{4}))?/i);
+    if (m) {
+      const f = parseFecha(`${m[1]} de ${m[2]} de ${m[3] ?? hoy.getFullYear()}`);
+      if (f) return f;
+    }
+  }
+  return null;
+}
+
+/** Fecha de publicación de la nota en gob.pe ("29 de abril de 2026 - 3:44 p. m."). */
+function fechaPublicacion(cuerpo: string): string | null {
+  const m = cuerpo.match(/(\d{1,2}\s+de\s+[a-zé]+\s+de\s+\d{4})\s*-\s*\d{1,2}:\d{2}/i);
+  return m ? parseFecha(m[1]) : null;
+}
+
+/**
+ * Convierte una nota de prensa en un aviso de subasta próxima. Se descartan las notas
+ * de resultados ("recaudó", "realizó") y las de subastas que ya pasaron.
+ */
 export async function bienesDeNota(
   html: string, notaId: string, url: string, fuente: string, entidad: string, ctx: Ctx,
 ): Promise<RemateNuevo[]> {
   const d = doc(html);
   const titulo = limpiar(d.querySelector('h1')?.textContent) || 'Subasta pública';
   const cuerpo = textoDe(d.querySelector('article, main, .container') ?? d);
-  const fechaEvento = parseFecha(titulo) ?? parseFecha(cuerpo.match(/(?:el|este|pr[oó]ximo)\s+(?:[a-zé]+\s+)?(\d{1,2}\s+de\s+[a-z]+(?:\s+de(?:l)?\s+\d{4})?)/i)?.[1]?.concat(` ${ctx.hoy.getFullYear()}`) ?? '');
+  if (RESULTADO.test(titulo)) return [];
+  const hoyIso = ctx.hoy.toISOString().slice(0, 10);
+  const publicada = fechaPublicacion(cuerpo);
+  let evento = fechaDelEvento(titulo, cuerpo.replace(publicada ? /\d{1,2}\s+de\s+[a-zé]+\s+de\s+\d{4}\s*-\s*\d{1,2}:\d{2}[^\n]*/i : /$^/, ''), ctx.hoy);
+  // un evento "29 de abril" sin año, publicado en diciembre, es del año siguiente
+  if (evento && publicada && evento < publicada) evento = evento.replace(/^\d{4}/, String(Number(evento.slice(0, 4)) + 1));
+  if (evento && evento.slice(0, 10) < hoyIso) return [];
+  if (!evento && publicada && (ctx.hoy.getTime() - new Date(publicada).getTime()) > 45 * 864e5) return [];
+
+  const tipoGeneral = /veh[ií]culo|auto|camionet/i.test(titulo) ? 'vehiculo' : /inmueble|predio|terreno|casa|departamento/i.test(titulo) ? 'terreno' : 'otro';
+  const aviso: RemateNuevo = {
+    fuente_id: fuente, clave_externa: notaId, titulo, tipo_bien: tipoGeneral,
+    fecha_remate: evento, entidad, url_fuente: url, confianza: 0.6, revisado: true, texto_original: cuerpo.slice(0, 4000),
+  };
+  // con IA, además, cada bien con precio y descripción concreta
   const { bienes, metodo } = await extraerBienes(`${titulo}\n${cuerpo}`, ctx.ai);
-  if (metodo === 'ia' && bienes.length) {
-    return bienes.map((b, i) => ({
-      ...b, fuente_id: fuente, clave_externa: `${notaId}-${i}`, entidad: b.entidad ?? entidad,
-      fecha_remate: b.fecha_remate ?? fechaEvento, url_fuente: url,
-    }));
-  }
-  // sin IA: un solo aviso con el evento, para que el usuario lo vea y entre a la nota
-  return [{
-    fuente_id: fuente, clave_externa: notaId, titulo, tipo_bien: bienes[0]?.tipo_bien ?? 'otro',
-    departamento: bienes[0]?.departamento ?? null, fecha_remate: fechaEvento, entidad,
-    url_fuente: url, confianza: 0.5, revisado: true, texto_original: cuerpo.slice(0, 4000),
-  }];
+  const concretos = metodo === 'ia'
+    ? bienes.filter((b) => (b.precio_base ?? 0) > 0 && b.titulo.split(/\s+/).length >= 3)
+    : [];
+  return [aviso, ...concretos.map((b, i) => ({
+    ...b, fuente_id: fuente, clave_externa: `${notaId}-${i}`, entidad: b.entidad ?? entidad,
+    fecha_remate: b.fecha_remate ?? evento, url_fuente: url,
+  }))];
 }
 
 export const pronabi = recolectorGobPe({

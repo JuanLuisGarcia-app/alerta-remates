@@ -8,6 +8,7 @@ import { guardarRemate } from './core/store';
 import type { Ctx, Env } from './core/types';
 import { procesarAporte } from './fuentes/aportes';
 import { avisosDeRemate } from './fuentes/el-peruano';
+import { porCodigos, porIa } from './fuentes/catalogos-pdf';
 import { extraerBienes } from './core/extraer';
 import { textoPdf } from './core/pdf';
 import { correr, recolectores } from './fuentes/index';
@@ -229,6 +230,32 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
         }
       }
       return json({ avisos: avisos.length, guardados });
+    }
+    if (m === 'POST' && ruta === '/api/admin/pdf') {
+      // PDF subido a mano: boletín de El Peruano o catálogo de un banco que bloquea robots
+      const form = await req.formData();
+      const archivo = form.get('archivo') as unknown as File | null;
+      if (!archivo || typeof archivo === 'string') return error('Falta el PDF');
+      const fuente = String(form.get('fuente') ?? 'el_peruano');
+      const entidad = String(form.get('entidad') ?? '') || (fuente === 'bbva' ? 'BBVA – Inmuebles y Recuperaciones (IRBSA)' : 'El Peruano');
+      const ctx = crearCtx(env);
+      const paginas = await textoPdf(new Uint8Array(await archivo.arrayBuffer()), ctx.ai);
+      let guardados = 0;
+      if (fuente === 'el_peruano') {
+        for (const a of avisosDeRemate(paginas.join('\n'))) {
+          const { bienes } = await extraerBienes(a.texto, ctx.ai);
+          for (const [i, b] of bienes.entries()) {
+            await guardarRemate(sb, { ...b, fuente_id: 'el_peruano', clave_externa: `${a.codigo}-${i}`, modalidad: b.modalidad ?? (a.judicial ? 'Judicial' : 'Extrajudicial') });
+            guardados++;
+          }
+        }
+      } else {
+        const cat = { url: archivo.name };
+        const opts = { id: fuente === 'bbva' ? 'bbva' : 'bancos_otros', entidad };
+        const items = ctx.ai ? await porIa(paginas, cat, opts, ctx) : paginas.flatMap((p) => porCodigos(p, cat, opts));
+        for (const it of items) { await guardarRemate(sb, { ...it, url_fuente: null, url_documento: null }); guardados++; }
+      }
+      return json({ guardados });
     }
     if (m === 'POST' && ruta === '/api/admin/config') {
       const b = await req.json<{ clase: string; entidad: string; url: string; tipo_bien?: string }>();

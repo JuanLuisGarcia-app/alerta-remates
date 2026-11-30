@@ -260,14 +260,20 @@ function vistaAportar() {
   );
 }
 
+function estadoFuente(f) {
+  const e = f.ultimo_estado || '';
+  const [texto, color] = e.startsWith('pausada') ? ['Por carga manual', 'ambar'] : e.startsWith('error') ? ['Con problemas', 'rojo']
+    : f.ultima_corrida ? ['Al día', 'verde'] : ['Por iniciar', ''];
+  return h('span', { class: `chip ${color}`, title: e }, texto);
+}
+
 async function vistaFuentes() {
   render(h('p', { class: 'vacio' }, 'Cargando…'));
   const fuentes = await api('/api/fuentes').catch(() => []);
   const grupo = (nivel, titulo, texto) => h('div', { class: 'caja' },
     h('h2', {}, titulo), h('p', { class: 'sub' }, texto),
     fuentes.filter((f) => f.nivel === nivel).map((f) => h('div', { style: 'margin:8px 0' },
-      h('div', { class: 'titulo' }, f.nombre, ' ', h('span', { class: `chip ${!f.ultima_corrida ? '' : f.ultimo_estado?.startsWith('error') ? 'rojo' : 'verde'}` },
-        f.ultima_corrida ? (f.ultimo_estado?.startsWith('error') ? 'Con problemas' : 'Al día') : 'Por iniciar')),
+      h('div', { class: 'titulo' }, f.nombre, ' ', estadoFuente(f)),
       h('div', { class: 'meta' }, `${f.vigentes} vigentes`, f.ultima_corrida ? ` · revisado ${fecha(f.ultima_corrida + 'Z')}` : ''))));
   render(
     h('h1', {}, 'Qué cubrimos'),

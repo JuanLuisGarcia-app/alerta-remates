@@ -42,7 +42,7 @@ export function recolectorCatalogos(opts: {
 
 const CODIGO_BBVA = /\b([A-Z]{2}-\d{2,5}-\d[\dA-Z]*(?:-[A-Z0-9]+)*)\b/g;
 
-async function porIa(paginas: string[], cat: CatalogoPdf, opts: { id: string; entidad: string }, ctx: Ctx) {
+export async function porIa(paginas: string[], cat: CatalogoPdf, opts: { id: string; entidad: string }, ctx: Ctx) {
   const out: RemateNuevo[] = [];
   for (const [n, pag] of paginas.entries()) {
     if (pag.trim().length < 40) continue;

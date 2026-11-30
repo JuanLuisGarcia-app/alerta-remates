@@ -30,12 +30,13 @@ export const REMAJU_PORTADA = `<html><body><div class="slider">
 </div></body></html>`;
 
 export const GOBPE_LISTADO = `<html><body>
-<a href="/institucion/minjus/noticias/1378707-este-29-de-abril-pronabi-subasta-24-vehiculos-a-precios-competitivos">Este 29 de abril: PRONABI subasta 24 vehículos a precios competitivos</a>
+<a href="/institucion/minjus/noticias/1378707-este-15-de-diciembre-pronabi-subasta-24-vehiculos">Este 15 de diciembre: PRONABI subasta 24 vehículos a precios competitivos</a>
 <a href="/institucion/minjus/noticias/1378000-minjus-firma-convenio">Minjus firma convenio</a>
 </body></html>`;
 
-export const GOBPE_NOTA = `<html><body><article><h1>Este 29 de abril: PRONABI subasta 24 vehículos a precios competitivos</h1>
-<p>El Programa Nacional de Bienes Incautados realizará su primera subasta pública nacional de vehículos del 2026, el próximo 29 de abril, en el auditorio del MINJUSDH en Lima.</p>
+export const GOBPE_NOTA = `<html><body><article><h1>Este 15 de diciembre: PRONABI subasta 24 vehículos a precios competitivos</h1>
+<p>Nota de prensa</p><p>18 de noviembre de 2026 - 3:44 p. m.</p>
+<p>El Programa Nacional de Bienes Incautados realizará su subasta pública nacional de vehículos el próximo 15 de diciembre, en el auditorio del MINJUSDH en Lima.</p>
 </article></body></html>`;
 
 export const SAT_TABLA = `<html><body><p>Remate vehicular del 17 de octubre de 2026</p>
@@ -56,3 +57,12 @@ DISOLUCIÓN Y LIQUIDACIÓN DE BEAUTY IMPORT S.A.C. De acuerdo al artículo 412°
 REMATES JUDICIALES
 REMATE JUDICIAL – PRIMERA CONVOCATORIA. En los seguidos por Caja Municipal de Piura contra Juan Pérez, Exp. N° 01234-2024-0-2001-JR-CI-02, el 2° Juzgado Civil de Piura ha dispuesto sacar a remate el inmueble ubicado en Calle Lima 345, distrito de Castilla, provincia de Piura, departamento de Piura, inscrito en la partida 11002233. Valor de tasación: US$ 90,000.00. Precio base: US$ 60,000.00 (dos terceras partes). El remate se realizará el 15 de diciembre de 2026 a las 10:00 horas en REMAJU. Martillero Público: Ana Torres (nombre de ejemplo).
 002-2563565-1`;
+
+// Misma ficha de SUNAT pero sin clases de Drupal: solo texto con etiquetas, y el menú arriba
+export const SUNAT_DETALLE_TEXTO = `<html><body><nav><a href="/por-fecha">Remates por fecha</a> <a href="/por-dependencia">Por dependencia</a></nav>
+<h1>PRIMER PISO: LOCAL COMERCIAL N° 134 JIRÓN MOQUEGUA DISTRITO DE CERCADO DE LIMA PROVINCIA Y DEPARTAMENTO DE LIMA</h1>
+<div><span>Categorias:</span> <a>Inmuebles</a></div><div><span>Dependencia:</span> <a>Lima</a></div>
+<div><span>fecha:</span> Mié, 25/11/2026 - 12:30</div><div>Precio Base: 43625.55</div><div>¿Incluye IGV?: Si</div><div>Vistas: 1502</div>
+<h3>Datos del ítem ofertado</h3><p>Precio de Tasación: 60035.16</p><p>Número de remate: Segundo</p>
+<p>Sistema de remate: Sobre cerrado</p><p>Modalidad: Arras</p><p>Expediente Coactivo: 0230067071565 Y Acumulados</p>
+<p>Gravámenes: 1) embargo a favor de SUNAT</p></body></html>`;

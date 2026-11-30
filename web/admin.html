@@ -31,7 +31,16 @@
       <pre id="salida" class="caja" style="white-space:pre-wrap;max-height:300px;overflow:auto;margin-top:10px"></pre>
 
       <h2>Procesar un boletín o PDF a mano</h2>
-      <div class="fila" style="max-width:760px"><input id="boletin" type="url" placeholder="https://busquedas.elperuano.pe/…/BO20261129.pdf"><button id="procesar">Procesar</button></div>
+      <p class="sub">Para fuentes que no dejan entrar a robots (BBVA) o cuando el boletín no se encuentra solo: descarga el PDF y súbelo aquí.</p>
+      <form id="subirpdf" class="form" style="max-width:760px">
+        <div class="fila">
+          <label>Tipo de PDF <select name="fuente"><option value="el_peruano">Boletín Oficial de El Peruano</option><option value="bbva">Catálogo BBVA</option><option value="bancos_otros">Catálogo de otro banco o caja</option></select></label>
+          <label>Entidad (si es otro banco) <input name="entidad" placeholder="Caja Piura, BCP…"></label>
+        </div>
+        <label>Archivo PDF <input name="archivo" type="file" accept="application/pdf" required></label>
+        <button>Subir y leer</button>
+      </form>
+      <div class="fila" style="max-width:760px;margin-top:10px"><input id="boletin" type="url" placeholder="o pega la dirección de un PDF público"><button id="procesar" class="sec">Procesar dirección</button></div>
 
       <h2>Por revisar</h2>
       <p class="sub">Fichas leídas por IA de avisos y aportes. No se avisan a nadie hasta que las apruebes.</p>
@@ -114,6 +123,13 @@
     $('#procesar').onclick = async () => {
       try { const r = await api('/api/admin/boletin', { method: 'POST', body: { url: $('#boletin').value } }); alert(`${r.avisos} avisos, ${r.guardados} fichas guardadas`); cargar(); }
       catch (e) { alert(e.message); }
+    };
+    $('#subirpdf').onsubmit = async (e) => {
+      e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Leyendo…';
+      try {
+        const r = await fetch('/api/admin/pdf', { method: 'POST', headers: { 'X-Admin-Token': clave }, body: new FormData(e.target) });
+        const d = await r.json(); alert(r.ok ? `${d.guardados} fichas guardadas` : d.error); e.target.reset(); cargar();
+      } finally { b.disabled = false; b.textContent = 'Subir y leer'; }
     };
     $('#config').onsubmit = async (e) => { e.preventDefault(); await api('/api/admin/config', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); e.target.reset(); cargar(); };
     $('#plan').onsubmit = async (e) => {

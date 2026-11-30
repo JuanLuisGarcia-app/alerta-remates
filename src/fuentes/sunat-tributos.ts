@@ -1,5 +1,5 @@
-import { absoluta, doc, paresEtiquetaValor, valor } from '../core/html';
-import { detectarConvocatoria, limpiar, parseFecha, parsePrecio } from '../core/normalize';
+import { absoluta, doc, paresEtiquetaValor, textoDe, valor } from '../core/html';
+import { detectarConvocatoria, limpiar, parseFecha, parsePrecio, sinTildes } from '../core/normalize';
 import type { Ctx, Recolector, RemateNuevo } from '../core/types';
 
 const BASE = 'https://rematestributarios.sunat.gob.pe';
@@ -41,8 +41,13 @@ export function enlacesNodo(html: string): string[] {
 
 export function parseDetalle(html: string, id: string): RemateNuevo {
   const d = doc(html);
-  const pares = paresEtiquetaValor(d);
-  const titulo = limpiar(d.querySelector('h1')?.textContent) || valor(pares, 'título', 'titulo') || `Remate SUNAT ${id}`;
+  // Primero por estructura (Drupal); si la página no la trae, por etiquetas en el texto
+  const h1 = limpiar(d.querySelector('h1')?.textContent);
+  const texto = limpiar(textoDe(doc(html)));
+  // las etiquetas se buscan después del título, para no confundirlas con el menú ("Remates por fecha")
+  const desde = h1 ? Math.max(0, texto.indexOf(h1)) : 0;
+  const pares = { ...porEtiquetasEnTexto(texto.slice(desde + h1.length)), ...paresEtiquetaValor(d) };
+  const titulo = h1 || valor(pares, 'título', 'titulo') || `Remate SUNAT ${id}`;
   const base = parsePrecio(valor(pares, 'precio base'));
   const tas = parsePrecio(valor(pares, 'precio de tasación', 'tasacion'));
   const pdf = [...d.querySelectorAll('a[href$=".pdf"]')].map((a) => a.getAttribute('href') ?? '')
@@ -67,4 +72,33 @@ export function parseDetalle(html: string, id: string): RemateNuevo {
     url_fuente: `${BASE}/node/${id}`,
     url_documento: pdf ? absoluta(BASE, pdf) : null,
   };
+}
+
+/** Etiquetas que usa la ficha de SUNAT, en el orden en que suelen aparecer. */
+const ETIQUETAS = [
+  'Categorias', 'Categorías', 'Dependencia', 'fecha', 'Precio Base', '¿Incluye IGV?', 'Vistas', 'Datos del ítem ofertado',
+  'Precio de Tasación', 'Número de remate', 'Local del Remate', 'Datos del encargado', 'Sistema de remate', 'Modalidad',
+  'Pago', 'Condición del bien', 'Datos del embargo', 'Contribuyente deudor coactivo', 'Número de RUC', 'Ejecutor Coactivo',
+  'Auxiliar Coactivo', 'Expediente Coactivo', 'Gravámenes', 'Exhibición de los ítems en remate', 'Encargados del remate',
+  'Carga de documentos', 'Información adicional', 'Comisión del martillero', 'Base Legal', 'Contacto',
+];
+
+/** Corta el texto de la ficha en pares etiqueta → valor usando las etiquetas conocidas. */
+export function porEtiquetasEnTexto(texto: string): Record<string, string> {
+  const plano = limpiar(texto);
+  const comparable = sinTildes(plano).toLowerCase();
+  const marcas: { etiqueta: string; ini: number; fin: number }[] = [];
+  for (const e of ETIQUETAS) {
+    const buscada = sinTildes(e).toLowerCase();
+    const re = new RegExp(`(^|[^a-z])${buscada.replace(/[?¿]/g, '\\$&')}\\s*:?`, 'g');
+    const m = re.exec(comparable);
+    if (m) marcas.push({ etiqueta: e.toLowerCase(), ini: m.index + m[1].length, fin: m.index + m[0].length });
+  }
+  marcas.sort((a, b) => a.ini - b.ini);
+  const out: Record<string, string> = {};
+  marcas.forEach((m, i) => {
+    const valorTxt = limpiar(plano.slice(m.fin, marcas[i + 1]?.ini ?? Math.min(plano.length, m.fin + 300)));
+    if (valorTxt && !(m.etiqueta in out)) out[m.etiqueta] = valorTxt.slice(0, 300);
+  });
+  return out;
 }

@@ -62,6 +62,13 @@ describe('fuentes fáciles', () => {
     expect(r.expediente).toContain('0230067071565');
     expect(r.url_documento).toMatch(/1230\.pdf$/);
   });
+  it('SUNAT: ficha con etiquetas solo en texto', () => {
+    const r = parseDetalle(M.SUNAT_DETALLE_TEXTO, '9');
+    expect(r).toMatchObject({ precio_base: 43625.55, precio_tasacion: 60035.16, convocatoria: 2, departamento: 'LIMA', fecha_remate: '2026-11-25T12:30:00-05:00', modalidad: 'Sobre cerrado' });
+    expect(detectarTipo(r.titulo)).toBe('local');
+    expect(detectarTipo('ASENTAMIENTO HUMANO SAN EUSEBIO MZ. A SUB LOTE 11B-2, EN EL DISTRITO DE SAN ANDRES, PROVINCIA DE PISCO Y DEPARTAMENTO DE ICA')).toBe('terreno');
+    expect(detectarTipo('Departamento N° 301 en Miraflores')).toBe('departamento');
+  });
   it('REMAJU: portada sin repetidos', () => {
     const l = parsePortada(M.REMAJU_PORTADA);
     expect(l).toHaveLength(3);
@@ -71,7 +78,11 @@ describe('fuentes fáciles', () => {
     const notas = notasDeListado(M.GOBPE_LISTADO, 'https://www.gob.pe/institucion/minjus/noticias', /subast/i);
     expect(notas).toHaveLength(1);
     const bienes = await bienesDeNota(M.GOBPE_NOTA, notas[0].id, notas[0].url, 'pronabi', 'PRONABI', ctxFalso({}));
-    expect(bienes[0].fecha_remate).toBe('2026-04-29T00:00:00-05:00');
+    expect(bienes[0]).toMatchObject({ fecha_remate: '2026-12-15T00:00:00-05:00', tipo_bien: 'vehiculo' });
+    // notas de resultados o de subastas ya pasadas no entran
+    const pasada = M.GOBPE_NOTA.replace(/15 de diciembre/g, '29 de abril').replace('18 de noviembre', '18 de abril');
+    expect(await bienesDeNota(pasada, '2', notas[0].url, 'pronabi', 'PRONABI', ctxFalso({}))).toEqual([]);
+    expect(await bienesDeNota('<h1>PRONABI recaudó S/ 7 millones en subasta</h1>', '3', 'x', 'pronabi', 'PRONABI', ctxFalso({}))).toEqual([]);
   });
   it('SAT Lima: tabla de vehículos', () => {
     const l = parseTablaVehiculos(M.SAT_TABLA, 'https://www.sat.gob.pe/x');
