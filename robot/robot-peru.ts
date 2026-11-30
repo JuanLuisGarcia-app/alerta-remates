@@ -14,13 +14,14 @@ import { parseDetalleRemaju, parsePortada } from '../src/fuentes/remaju';
 import type { RemateNuevo } from '../src/core/types';
 import { satLima } from '../src/fuentes/sat-lima';
 
-const VERSION = '5';
+const VERSION = '6';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
 
 const RECOLECTORES: Record<string, Recolector> = { sat_lima: satLima };
-const MAX_DETALLES = 150; // por corrida: ~2 pedidos por remate con 3 s de pausa ≈ 15 min
+const MAX_DETALLES = 25; // por corrida: REMAJU tiene protección anti-robots; se va de a pocos (2 corridas/día)
+const PAUSA_REMAJU_MS = 8000;
 
 if (!APP_URL || !TOKEN) {
   console.error('Faltan APP_URL o ROBOT_TOKEN');
@@ -147,6 +148,13 @@ async function remajuConDetalle(yaTienen: Set<string>): Promise<RemateNuevo[]> {
   const html = await r0.text();
   const items = parsePortada(html);
   console.log(`remaju: ${items.length} remates en portada`);
+  if (!items.length) {
+    await app('/api/robot/muestra', { url: 'remaju-portada-vacia', status: r0.status, contenido: html.slice(0, 400_000) }).catch(() => {});
+    const verificacion = /perfdrive|captcha|shieldsquare|validate\./i.test(html) && !/remate-slider/.test(html);
+    throw new Error(verificacion
+      ? 'REMAJU pidió verificación anti-robots; no se insiste, se reintenta en la próxima corrida'
+      : 'la portada de REMAJU llegó sin remates');
+  }
 
   const accion = html.match(/<form id="formInicio"[^>]*action="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&');
   const viewState = html.match(/name="javax\.faces\.ViewState"[^>]*value="([^"]+)"/)?.[1];
@@ -163,6 +171,7 @@ async function remajuConDetalle(yaTienen: Set<string>): Promise<RemateNuevo[]> {
     if (hechos >= MAX_DETALLES || yaTienen.has(it.clave_externa)) continue;
     const b = botones.get(it.clave_externa);
     if (!b) continue;
+    await dormir(PAUSA_REMAJU_MS);
     try {
       const cuerpo = new URLSearchParams({
         'javax.faces.partial.ajax': 'true', 'javax.faces.source': b.id, 'javax.faces.partial.execute': b.id,
@@ -176,8 +185,12 @@ async function remajuConDetalle(yaTienen: Set<string>): Promise<RemateNuevo[]> {
       const destino = (await r1.text()).match(/<redirect url="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&');
       if (!destino) continue;
       const r2 = await traer(new URL(destino, INDEX).toString(), { headers: { Cookie: cookies } });
-      const det = parseDetalleRemaju(await r2.text());
-      if (!det.precio_base && !det.descripcion) continue;
+      const pagina = await r2.text();
+      const det = parseDetalleRemaju(pagina);
+      if (!det.precio_base && !det.descripcion) {
+        if (/perfdrive|captcha/i.test(pagina) && !/Precio Base/.test(pagina)) { console.log('remaju: pidió verificación, se para por hoy'); break; }
+        continue;
+      }
       const { descripcion: _d, ...resto } = det;
       Object.assign(it, Object.fromEntries(Object.entries(resto).filter(([, v]) => v != null && v !== '')));
       hechos++;
@@ -196,24 +209,38 @@ async function remajuConDetalle(yaTienen: Set<string>): Promise<RemateNuevo[]> {
  */
 async function elPeruanoRemates() {
   const BASE = 'https://diariooficial.elperuano.pe';
-  const DIAS = 4;
+  const DIAS = 7;
   const avisos: { codigo: string; texto: string; url: string | null }[] = [];
+  const vistos = new Set<string>();
+  // como un navegador: primero la página (cookies de sesión), luego la lista
+  const r0 = await traer(`${BASE}/RematesJudiciales`);
+  const cookies = (r0.headers.getSetCookie?.() ?? []).map((c) => c.split(';')[0]).join('; ');
+  await r0.text();
+  const cab = {
+    'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest',
+    Referer: `${BASE}/RematesJudiciales`, ...(cookies ? { Cookie: cookies } : {}),
+  };
+  const pedidos: { nombre: string; url: string; body: URLSearchParams }[] = [
+    { nombre: 'portal', url: `${BASE}/RematesJudiciales/LoadRematesJudicialesPortal?Length=0`, body: new URLSearchParams({ 'X-Requested-With': 'XMLHttpRequest' }) },
+  ];
   for (let i = 0; i < DIAS; i++) {
     const f = new Date(Date.now() - 5 * 3600e3 - i * 864e5); // fecha de Lima
     const [y, m, d] = [f.getUTCFullYear(), String(f.getUTCMonth() + 1).padStart(2, '0'), String(f.getUTCDate())];
-    const r = await traer(`${BASE}/RematesJudiciales/Filtro?Length=0`, {
-      method: 'POST',
-      body: new URLSearchParams({ ddwANO: String(y), ddwMES: m, ddwDIA: d, 'X-Requested-With': 'XMLHttpRequest' }),
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' },
-    });
+    pedidos.push({ nombre: `${y}-${m}-${d.padStart(2, '0')}`, url: `${BASE}/RematesJudiciales/Filtro?Length=0`, body: new URLSearchParams({ ddwANO: String(y), ddwMES: m, ddwDIA: d, 'X-Requested-With': 'XMLHttpRequest' }) });
+  }
+  for (const p of pedidos) {
+    const r = await traer(p.url, { method: 'POST', body: p.body, headers: cab });
     const html = await r.text();
-    if (i === 0) await app('/api/robot/muestra', { url: `elperuano-filtro-${y}${m}${d}`, status: r.status, contenido: html.slice(0, 400_000) }).catch(() => {});
+    await app('/api/robot/muestra', { url: `elperuano-${p.nombre}`, status: r.status, contenido: html.slice(0, 200_000) }).catch(() => {});
     const articulos = [...html.matchAll(/<article[\s\S]*?<\/article>/g)].map((a) => a[0]);
-    console.log(`el_peruano ${y}-${m}-${d}: ${articulos.length} avisos`);
+    console.log(`el_peruano ${p.nombre}: ${r.status}, ${articulos.length} avisos`);
     for (const art of articulos) {
       const enlace = art.match(/href="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&') ?? null;
       const url = enlace ? new URL(enlace, BASE).toString() : null;
       let texto = art.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+      const clave = url ?? texto.slice(0, 200);
+      if (vistos.has(clave)) continue;
+      vistos.add(clave);
       // si la tarjeta trae solo el título, se abre el aviso completo
       if (texto.length < 400 && url && !/\.pdf($|\?)/i.test(url)) {
         try {
