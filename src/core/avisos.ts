@@ -64,3 +64,16 @@ function valorDeTabla(T: string, encabezado: RegExp, n: number): { valor: number
   const p = parsePrecio(v[1]);
   return p.valor ? { valor: p.valor, moneda: p.moneda } : null;
 }
+
+/** Publicar o descartar un aviso leído por IA, sin pasar por revisión manual. */
+export function decidirAviso(r: RemateNuevo, hoy: Date): 'publicar' | 'descartar' {
+  const diaLima = (d: Date) => new Date(d.getTime() - 5 * 3600e3).toISOString().slice(0, 10);
+  const fecha = r.fecha_remate ?? r.fecha_limite_inscripcion ?? null;
+  const futuro = fecha ? fecha.slice(0, 10) >= diaLima(hoy) : false;
+  if (fecha && !futuro) return 'descartar'; // el remate ya pasó
+  const precio = Number(r.precio_base ?? 0) >= 500 || Number(r.precio_tasacion ?? 0) >= 500;
+  const lugar = Boolean(r.departamento || r.provincia || r.distrito);
+  if (precio && (lugar || futuro)) return 'publicar';
+  if (lugar && futuro) return 'publicar';
+  return 'descartar';
+}

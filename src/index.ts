@@ -3,7 +3,7 @@ import { cruzar, marcarResumenEnviado, pendientesResumen } from './alertas/motor
 import { costoParticipacion } from './core/dinero';
 import { ok, supabaseServicio } from './core/db';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { idEstable, sinTildes } from './core/normalize';
+import { completar, idEstable, sinTildes } from './core/normalize';
 import { guardarRemate } from './core/store';
 import type { Ctx, Env, RemateNuevo } from './core/types';
 import { procesarAporte } from './fuentes/aportes';
@@ -13,7 +13,7 @@ import { extraerBienes } from './core/extraer';
 import { geocodificarPendientes } from './core/geo';
 import { crearSuscripcion, procesarAvisoMp } from './core/pagos';
 import { FOTOS, generarFoto, servirFoto } from './core/fotos';
-import { completarDesdeAviso } from './core/avisos';
+import { completarDesdeAviso, decidirAviso } from './core/avisos';
 import { textoPdf } from './core/pdf';
 import { correr, recolectores } from './fuentes/index';
 
@@ -264,15 +264,16 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
         // precios en tablas "BIEN n", fechas 28/11/2026 y clave por contenido (avisos repetidos en varios días)
         const bienes = completarDesdeAviso(a.texto, crudos);
         for (const [i, bien] of bienes.entries()) {
-          // un aviso oficial con precio y lugar se publica directo; si falta algo, queda por revisar
-          // (sin fecha clara se vence solo a los 60 días: ver vencer_pasados)
-          const precio = Number(bien.precio_base ?? 0) > 0 || Number(bien.precio_tasacion ?? 0) > 0;
-          const lugar = Boolean(bien.departamento || bien.provincia || bien.distrito);
-          const completo = precio && lugar;
+          // decisión automática, sin revisión manual: un aviso con remate ya pasado o sin datos útiles se descarta;
+          // con precio (y lugar o fecha próxima), o con lugar y fecha próxima, se publica
           const { clave: _c, ...datos } = bien;
+          const fila = completar({ ...datos, fuente_id: b.fuente, clave_externa: 'x' } as RemateNuevo);
+          const decision = decidirAviso(fila, new Date());
+          if (decision === 'descartar') continue;
+          const completo = true;
           const g = await guardarRemate(sb, {
             ...datos, fuente_id: b.fuente, clave_externa: b.fuente === 'el_peruano' ? bien.clave : `${a.codigo}-${i}`, url_fuente: a.url ?? 'https://diariooficial.elperuano.pe/RematesJudiciales',
-            modalidad: b.modalidad ?? bien.modalidad ?? 'Judicial', entidad: bien.entidad ?? b.entidad ?? null, revisado: completo, confianza: completo ? 0.8 : 0.6,
+            modalidad: b.modalidad ?? bien.modalidad ?? 'Judicial', entidad: bien.entidad ?? b.entidad ?? null, revisado: true, confianza: 0.8,
           });
           guardados++;
           if (g.cambio === 'nuevo' && completo) nuevos.push(g.id);

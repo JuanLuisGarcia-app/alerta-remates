@@ -30,6 +30,6 @@ export function tarjetaAdjudicado(t: string): RemateNuevo | null {
     departamento: departamento?.toUpperCase() ?? null, provincia: provincia?.toUpperCase() ?? null, distrito: distrito?.toUpperCase() ?? null,
     direccion: direccion || null, area_m2: area, precio_base: precio && precio >= 1000 ? precio : null, moneda,
     modalidad: 'Venta de adjudicado', entidad: 'BBVA – Inmuebles y Recuperaciones BBVA (IRBSA)',
-    url_fuente: url, imagen_url: t.match(/listing-thumb[\s\S]*?<img[^>]+src="(https:[^"]+)"/)?.[1] ?? null, confianza: 0.9, revisado: Boolean(precio && precio >= 1000), texto_original: tituloCompleto,
+    url_fuente: url, imagen_url: t.match(/listing-thumb[\s\S]*?<img[^>]+src="(https:[^"]+)"/)?.[1] ?? null, confianza: 0.9, revisado: true, texto_original: tituloCompleto,
   };
 }
