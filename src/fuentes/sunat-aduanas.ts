@@ -21,7 +21,8 @@ const JURISDICCION: Record<string, [string, string]> = {
  */
 export function parseListadoAduanas(html: string, ahora = new Date()): RemateNuevo[] {
   const out = new Map<string, RemateNuevo>();
-  const re = /GoProducto\((\d{4}),\s*["'](\d+)["'],\s*["'](\d+)["']\)['"]?>\s*([^<]{3,200})</g;
+  // portada: GoProducto(2026, "118", "000332"); categorías: GoProducto("2026","118","000296","")
+  const re = /GoProducto\(\s*["']?(\d{4})["']?\s*,\s*["'](\d+)["']\s*,\s*["'](\d+)["'](?:\s*,\s*["'][^"']*["'])?\s*\)['"]?\s*>\s*([^<]{3,200})</g;
   const marcas = [...html.matchAll(re)];
   for (const [i, m] of marcas.entries()) {
     const [, ano, jur, cod, nombreCrudo] = m;
@@ -30,10 +31,13 @@ export function parseListadoAduanas(html: string, ahora = new Date()): RemateNue
     const fin = marcas.slice(i + 1).find((x) => `${x[2]}-${x[1]}-${x[3]}` !== clave)?.index ?? html.length;
     const tramo = limpiar(html.slice(m.index, Math.min(fin, m.index! + 4000)).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ')).replace(/\s+/g, ' ');
     const nombre = limpiar(nombreCrudo).replace(/\.\.\.$/, '');
-    const usd = Number(tramo.match(/US\$\s*([\d,.]+)/)?.[1]?.replace(/,/g, '')) || null;
+    // en las tablas de categoría: "PRODUCTO 3467 0 30/11/2026" (precio en dólares, ofertas, fecha final)
+    const fila = tramo.match(new RegExp(`${nombre.slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^0-9]*?([\\d,.]+)\\s+(\\d+)\\s+(\\d{2})/(\\d{2})/(\\d{4})`));
+    const usd = Number(tramo.match(/US\$\s*([\d,.]+)/)?.[1]?.replace(/,/g, '')) || (fila ? Number(fila[1].replace(/,/g, '')) : null) || null;
     const soles = Number(tramo.match(/S\/\.?\s*([\d,.]+)/)?.[1]?.replace(/,/g, '')) || null;
     const t = tramo.match(/(\d+)\s*d[ií]as?\s*(\d+)\s*horas?\s*(\d+)\s*min/i);
-    const cierre = t ? new Date(ahora.getTime() + ((+t[1] * 24 + +t[2]) * 60 + +t[3]) * 60e3) : null;
+    const cierre = t ? new Date(ahora.getTime() + ((+t[1] * 24 + +t[2]) * 60 + +t[3]) * 60e3)
+      : fila ? new Date(`${fila[5]}-${fila[4]}-${fila[3]}T23:59:00-05:00`) : null;
     const ofertas = tramo.match(/Cantidad de ofertas:?\s*(\d+)/i)?.[1];
     const [ciudad, departamento] = JURISDICCION[jur] ?? [null, null];
     const tipo = detectarTipo(nombre);
@@ -57,7 +61,7 @@ export function parseListadoAduanas(html: string, ahora = new Date()): RemateNue
 
 /** Códigos de categoría que aparecen en la portada: GoCategoria(1, "006"). */
 export function categoriasAduanas(html: string): string[] {
-  return [...new Set([...html.matchAll(/GoCategoria\(\s*1\s*,\s*["'](\d{3})["']\s*\)/g)].map((m) => m[1]))];
+  return [...new Set([...html.matchAll(/GoCategoria\(\s*["']?1["']?\s*,\s*["'](\d{3})["']/g)].map((m) => m[1]))];
 }
 
 /** En Cloudflare el sitio no responde (solo desde Perú): queda como recolector del robot. */

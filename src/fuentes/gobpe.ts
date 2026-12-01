@@ -19,7 +19,10 @@ export function recolectorGobPe(opts: {
       let leidos = 0;
       for (const url of opts.listados) {
         try {
-          const html = await ctx.fetchText(url);
+          // gob.pe a veces corta pedidos seguidos: una pausa corta y un segundo intento
+          let html: string;
+          try { html = await ctx.fetchText(url); } catch { await new Promise((r) => setTimeout(r, 2500)); html = await ctx.fetchText(url); }
+          await new Promise((r) => setTimeout(r, 250));
           leidos++;
           for (const n of notasDeListado(html, url, palabras)) notas.set(n.id, n.url);
         } catch (e) {

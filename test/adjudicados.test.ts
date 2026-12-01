@@ -34,3 +34,13 @@ test('lotes del Remate de Aduanas', async () => {
   expect(lotes[1]).toMatchObject({ precio_base: 100, moneda: 'USD' });
   expect(categoriasAduanas(html)).toEqual(['006']);
 });
+
+test('tabla de categoría de Aduanas', async () => {
+  const { parseListadoAduanas } = await import('../src/fuentes/sunat-aduanas');
+  const html = `<tr><td><a href='JavaScript:GoProducto("2026","118","000296","")'><img src=x></a></td><td>000296</td><td><a href='JavaScript:GoProducto("2026","118","000296","")'>ECOENVASES PARA ALIMENTOS C/TAPA</a></td><td>3467</td><td>0</td><td>30/11/2026</td></tr>
+  <tr><td><a href='JavaScript:GoProducto("2026","154","000017","")'>RELOJES DE PULSERA PARA DAMA, VARON Y NIÑO</a></td><td>2438</td><td>0</td><td>03/12/2026</td></tr>`;
+  const [a, b] = parseListadoAduanas(html, new Date('2026-11-30T06:00:00Z'));
+  expect(a).toMatchObject({ clave_externa: '118-2026-000296', precio_base: 3467, moneda: 'USD', departamento: 'CALLAO' });
+  expect(a.fecha_remate?.slice(0, 10)).toBe('2026-12-01');
+  expect(b).toMatchObject({ precio_base: 2438, departamento: 'AREQUIPA' });
+});
