@@ -21,7 +21,7 @@ import { ADUANAS_BASE, ADUANAS_INICIO, categoriasAduanas, parseListadoAduanas } 
 import { extractText, getDocumentProxy } from 'unpdf';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
-const VERSION = '18';
+const VERSION = '19';
 const APP_URL = (process.env.APP_URL ?? '').replace(/\/+$/, '');
 const TOKEN = process.env.ROBOT_TOKEN ?? '';
 const PAUSA_MS = 3000; // entre página y página, para no cargar las webs del Estado
@@ -343,6 +343,8 @@ async function boletinOficial() {
   for (const [nombre, url, body] of [
     ['bo-load', `${BASE}/BoletinOficial/LoadBoletinOficial?Length=0`, new URLSearchParams({ 'X-Requested-With': 'XMLHttpRequest' })],
     ['bo-filtro', `${BASE}${accion}`, new URLSearchParams({ ddwANO: String(lima.getUTCFullYear()), ddwMES: String(lima.getUTCMonth() + 1).padStart(2, '0'), 'X-Requested-With': 'XMLHttpRequest' })],
+    // el mes anterior también: a inicios de mes la lista del mes actual trae pocos boletines
+    ['bo-filtro-anterior', `${BASE}${accion}`, (() => { const a = new Date(Date.UTC(lima.getUTCFullYear(), lima.getUTCMonth() - 1, 1)); return new URLSearchParams({ ddwANO: String(a.getUTCFullYear()), ddwMES: String(a.getUTCMonth() + 1).padStart(2, '0'), 'X-Requested-With': 'XMLHttpRequest' }); })()],
   ] as [string, string, URLSearchParams][]) {
     const r = await traer(url, { method: 'POST', body, headers: cab });
     const html = await r.text();
