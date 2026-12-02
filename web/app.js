@@ -767,24 +767,61 @@ function vistaPlanes() {
   const volvio = location.hash.includes('pago=volvio');
   const estadoPago = h('div', {}, volvio ? mensaje('Gracias. Mercado Pago nos avisará en unos minutos y tu plan Pro se activará solo. Puedes verlo en "Mis alertas".') : null);
   const botonPro = config.pagos
-    ? h('button', { type: 'button', onclick: async (e) => {
+    ? h('button', { type: 'button', class: 'pl-boton', onclick: async (e) => {
+        const b = e.currentTarget;
         if (!token()) { try { localStorage.setItem('ar_volver', '/#/planes'); } catch { /* sin almacenamiento */ } vistaEntrar('Primero entra con tu correo. Al abrir el enlace volverás aquí para suscribirte.'); return; }
-        e.target.disabled = true; e.target.textContent = 'Abriendo Mercado Pago…';
+        b.disabled = true; b.textContent = 'Abriendo Mercado Pago…';
         try { const r = await api('/api/pro/suscribir', { method: 'POST' }); location.href = r.url; }
-        catch (err) { e.target.disabled = false; e.target.textContent = 'Suscribirme con Mercado Pago'; estadoPago.replaceChildren(mensaje(err.message, true)); }
+        catch (err) { b.disabled = false; b.textContent = 'Suscribirme con Mercado Pago'; estadoPago.replaceChildren(mensaje(err.message, true)); }
       } }, 'Suscribirme con Mercado Pago')
     : h('p', { class: 'sub' }, 'Pago con Mercado Pago: muy pronto.');
+  const si = (t) => h('li', { class: 'si' }, t);
+  const no = (t) => h('li', { class: 'no' }, t);
+  const fila = (t, g, p) => h('tr', {}, h('th', { scope: 'row' }, t), h('td', {}, g), h('td', { class: 'pro' }, p));
+  const ok = '✓', x = '—';
   render(
-    h('h1', {}, 'Planes'),
-    h('div', { class: 'planes' },
-      h('div', { class: 'caja' }, h('h2', {}, 'Gratis'), h('div', { class: 'precio' }, 'S/ 0'),
-        h('ul', {}, h('li', {}, 'Buscador de remates de todo el Perú'), h('li', {}, '1 alerta'), h('li', {}, 'Resumen semanal por correo los lunes'),
-          h('li', {}, 'Calculadora de depósito'))),
-      h('div', { class: 'caja plan-pro' }, h('h2', {}, 'Pro'), h('div', { class: 'precio' }, PRECIO_PRO),
-        h('ul', {}, h('li', {}, 'Correo cada mañana con todo lo nuevo'), h('li', {}, 'Aviso al instante si un remate se cierra en menos de 3 días'), h('li', {}, 'Hasta 15 alertas'), h('li', {}, 'Aviso cuando un remate baja de precio'),
-          h('li', {}, 'Ficha de riesgo antes de ofertar'), h('li', {}, 'Historial de precios por convocatoria')),
-        h('p', { class: 'sub' }, 'Cobro mensual con tarjeta a través de Mercado Pago. Cancelas cuando quieras desde tu cuenta de Mercado Pago.'),
-        estadoPago, botonPro)),
+    h('section', { class: 'al-hero pl-hero' },
+      h('div', { class: 'al-hero-texto' },
+        h('h1', {}, 'Entérate antes que los demás'),
+        h('p', {}, 'Un buen remate dura poco: hay que inscribirse, depositar la garantía y visitar el bien a tiempo. Con Pro te llega cada mañana todo lo nuevo, y al instante lo que está por cerrarse.')),
+      campana('campana grande')),
+    h('div', { class: 'pl-planes' },
+      revelar(h('article', { class: 'pl-plan' },
+        h('h2', {}, 'Gratis'),
+        h('p', { class: 'pl-precio' }, h('b', {}, 'S/ 0'), h('span', {}, 'para siempre')),
+        h('p', { class: 'pl-para' }, 'Para mirar qué hay y aprender cómo funcionan los remates.'),
+        h('ul', { class: 'pl-lista' },
+          si('Buscador de remates de todo el Perú'), si('Fichas con foto, precio y fuente oficial'), si('Historial de precio por convocatoria'),
+          si('1 alerta'), si('Resumen por correo cada lunes'), no('Correo diario'), no('Aviso al instante'), no('Ficha de riesgo')),
+        h('a', { class: 'boton sec pl-boton-sec', href: '#/alertas' }, 'Crear mi alerta gratis')), 0),
+      revelar(h('article', { class: 'pl-plan pro' },
+        h('span', { class: 'pl-cinta' }, 'Recomendado'),
+        h('h2', {}, campana('campana chica'), 'Pro'),
+        h('p', { class: 'pl-precio' }, h('b', {}, 'S/ 29.90'), h('span', {}, 'al mes · menos de S/ 1 al día')),
+        h('p', { class: 'pl-para' }, 'Para quien quiere comprar o invertir y no perderse ninguna oportunidad.'),
+        h('ul', { class: 'pl-lista' },
+          si('Correo cada mañana a las 7 con todo lo nuevo'), si('Aviso al instante si un remate se cierra en menos de 3 días'),
+          si('Aviso cuando un remate baja de precio'), si('Hasta 15 alertas'), si('Ficha de riesgo antes de ofertar'), si('Todo lo del plan gratis')),
+        estadoPago, botonPro,
+        h('p', { class: 'pl-letra' }, 'Cobro mensual con tarjeta a través de Mercado Pago. Cancelas cuando quieras desde tu cuenta de Mercado Pago.')), 1)),
+    h('section', { class: 'inicio-bloque' },
+      h('h2', {}, 'Compara los planes'),
+      h('div', { class: 'pl-tabla-caja' }, h('table', { class: 'pl-tabla' },
+        h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Gratis'), h('th', { class: 'pro' }, 'Pro'))),
+        h('tbody', {},
+          fila('Buscar y ver todos los remates', ok, ok),
+          fila('Alertas guardadas', '1', '15'),
+          fila('Cuándo te llegan los avisos', 'Lunes', 'Cada mañana'),
+          fila('Aviso al instante si se cierra pronto', x, ok),
+          fila('Aviso de rebajas (2.ª y 3.ª convocatoria)', 'En el resumen', 'Cada mañana'),
+          fila('Ficha de riesgo antes de ofertar', x, ok),
+          fila('Historial de precio', ok, ok))))),
+    h('section', { class: 'inicio-bloque faq' },
+      h('h2', {}, 'Sobre el pago'),
+      pregunta('¿Cómo pago?', 'Con tarjeta de crédito o débito a través de Mercado Pago. El cobro se repite cada mes.'),
+      pregunta('¿Puedo cancelar?', 'Sí, cuando quieras, desde tu cuenta de Mercado Pago. Sigues con Pro hasta el final del mes que ya pagaste.'),
+      pregunta('¿Qué pasa si dejo de pagar?', 'Tu cuenta vuelve al plan gratis. Tus alertas no se borran: te llegan en el resumen de los lunes.'),
+      pregunta('¿Necesito una cuenta?', 'Sí, solo tu correo. Te mandamos un enlace para entrar, sin contraseñas.')),
   );
 }
 
