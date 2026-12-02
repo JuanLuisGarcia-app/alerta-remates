@@ -231,7 +231,7 @@ async function vistaBuscar() {
     // 1. portada con buscador
     h('section', { class: 'portada' }, h('div', { class: 'portada-in' },
       h('div', {},
-        h('p', { class: 'insignia' }, h('span', { class: 'punto', 'aria-hidden': 'true' }), 'Remates de todo el Perú · se actualiza 2 veces al día'),
+        h('p', { class: 'insignia' }, h('span', { class: 'punto', 'aria-hidden': 'true' }), 'Remates de todo el Perú'),
         h('h1', {}, 'Todos los remates del Perú, ', h('em', {}, 'en una sola lista')),
         h('p', { class: 'bajada' }, 'Hoy hay ', cuenta, ' remates vigentes en ', regiones, ' departamentos. Nosotros buscamos en el Poder Judicial, SUNAT, bancos y el Estado. Tú eliges y te avisamos.'),
         h('form', { class: 'buscador', onsubmit: buscarYBajar },
