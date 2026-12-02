@@ -20,11 +20,20 @@ export const FOTOS: Record<string, string> = {
   mercaderia: 'stacked cardboard boxes and pallets inside a storage warehouse, organized, soft light',
 };
 
+/** Escenas con personas para la portada (cómo funciona la app). */
+const ESTILO_PERSONAS = 'photorealistic candid documentary photograph, natural light, 35mm lens, authentic Peruvian people, no text, no watermark, no logos';
+export const ESCENAS: Record<string, string> = {
+  'paso-buscar': 'young Peruvian woman in her late twenties sitting at a kitchen table at home in Lima, browsing property listings on a laptop, relaxed smile, warm afternoon light',
+  'paso-alerta': 'Peruvian man in his forties wearing a polo shirt standing on a sunny street in Piura, looking pleased at a notification on his smartphone',
+  'paso-participar': 'Peruvian couple in their thirties standing in front of a two-story house in a residential neighborhood, holding a folder of documents, hopeful expression',
+  'banda-rebaja': 'Peruvian investor in his fifties wearing a shirt reviewing printed property documents and a calculator on a wooden desk in a bright office, focused',
+};
+
 export async function generarFoto(env: Env, clave: string, semilla?: number): Promise<number> {
   if (!env.AI || !env.IMG) throw new Error('Falta la IA o el almacén de fotos');
-  const prompt = FOTOS[clave];
+  const prompt = FOTOS[clave] ? `${FOTOS[clave]}, ${ESTILO}` : ESCENAS[clave] ? `${ESCENAS[clave]}, ${ESTILO_PERSONAS}` : null;
   if (!prompt) throw new Error(`No hay foto para "${clave}"`);
-  const r = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt: `${prompt}, ${ESTILO}`, steps: 8, ...(semilla ? { seed: semilla } : {}) }) as { image?: string };
+  const r = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt, steps: 8, ...(semilla ? { seed: semilla } : {}) }) as { image?: string };
   if (!r.image) throw new Error('La IA no devolvió imagen');
   const bytes = Uint8Array.from(atob(r.image), (c) => c.charCodeAt(0));
   await env.IMG.put(`${clave}.jpg`, bytes, { metadata: { creado: new Date().toISOString() } });
@@ -35,7 +44,7 @@ export async function servirFoto(env: Env, nombre: string): Promise<Response> {
   let obj = env.IMG ? await env.IMG.getWithMetadata<{ creado?: string }>(nombre, 'arrayBuffer') : null;
   const clave = nombre.replace(/\.jpg$/, '');
   // la primera vez que alguien pide una foto de la lista, se genera y se guarda
-  if (!obj?.value && FOTOS[clave] && env.AI && env.IMG) {
+  if (!obj?.value && (FOTOS[clave] || ESCENAS[clave]) && env.AI && env.IMG) {
     try { await generarFoto(env, clave); obj = await env.IMG.getWithMetadata<{ creado?: string }>(nombre, 'arrayBuffer'); } catch { /* se queda sin foto */ }
   }
   if (!obj?.value) return new Response('No encontrada', { status: 404 });

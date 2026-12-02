@@ -120,13 +120,15 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
   }
   if (m === 'GET' && ruta === '/api/portada') {
     // números de la portada: cuántos remates vigentes hay, por tipo y por departamento
-    const filas = ok(await sb.from('remates').select('tipo_bien, departamento').eq('estado', 'vigente').eq('revisado', true).limit(10000)) as { tipo_bien: string; departamento: string | null }[];
-    const contar = (k: 'tipo_bien' | 'departamento') => filas.reduce<Record<string, number>>((a, f) => { const v = f[k]; if (v) a[v] = (a[v] ?? 0) + 1; return a; }, {});
+    const filas = ok(await sb.from('remates').select('tipo_bien, departamento, fuente_id, creado_en, convocatoria').eq('estado', 'vigente').eq('revisado', true).limit(10000)) as { tipo_bien: string; departamento: string | null; fuente_id: string; creado_en: string; convocatoria: number | null }[];
+    const contar = (k: 'tipo_bien' | 'departamento' | 'fuente_id') => filas.reduce<Record<string, number>>((a, f) => { const v = f[k]; if (v) a[v] = (a[v] ?? 0) + 1; return a; }, {});
     // remates con imagen real (foto del aviso o vista satelital precisa) para la portada
     const destacados = ok(await sb.from('remates').select(COLUMNAS_LISTA).eq('estado', 'vigente').eq('revisado', true)
       .or('imagen_url.not.is.null,geo_precision.eq.direccion,geo_precision.eq.distrito')
       .order('imagen_url', { ascending: true, nullsFirst: false }).order('creado_en', { ascending: false }).limit(12));
-    return json({ total: filas.length, por_tipo: contar('tipo_bien'), por_departamento: contar('departamento'), destacados }, 200, { 'Cache-Control': 'public, max-age=300' });
+    const semana = filas.filter((f) => new Date(f.creado_en).getTime() > Date.now() - 7 * 864e5).length;
+    const rebajados = filas.filter((f) => (f.convocatoria ?? 1) >= 2).length;
+    return json({ total: filas.length, semana, rebajados, por_tipo: contar('tipo_bien'), por_departamento: contar('departamento'), por_fuente: contar('fuente_id'), destacados }, 200, { 'Cache-Control': 'public, max-age=300' });
   }
 
   const det = ruta.match(/^\/api\/remates\/([\w-]+)$/);
@@ -475,7 +477,7 @@ export function fichaRiesgo(r: Record<string, unknown>) {
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
-    const img = url.pathname.match(/^\/img\/([a-z]+\.jpg)$/);
+    const img = url.pathname.match(/^\/img\/([a-z-]+\.jpg)$/);
     if (img) return servirFoto(env, img[1]);
     if (url.pathname.startsWith('/api/')) {
       try { return await api(req, env, ctx); } catch (e) { console.log(e); return error('Error interno', 500); }

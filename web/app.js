@@ -155,32 +155,40 @@ function sello(r) {
 async function vistaBuscar() {
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   const f = {
-    q: h('input', { type: 'search', placeholder: 'Distrito, calle o palabra (ej.: Castilla, esquina)', value: params.get('q') || '' }),
-    tipo: h('input', { type: 'hidden', value: params.get('tipo') || '' }),
+    q: h('input', { type: 'search', placeholder: 'Ej.: Castilla, esquina, Hilux', value: params.get('q') || '' }),
+    tipo: h('select', {}, opciones(TIPOS, 'Todo tipo de bien')),
     departamento: h('select', {}, depOpciones('Todo el Perú')),
-    precio_max: h('input', { type: 'number', min: 0, step: 1000, placeholder: 'Sin límite', value: params.get('precio_max') || '' }),
-    orden: h('select', {}, h('option', { value: 'nuevo' }, 'Más recientes'), h('option', { value: 'fecha' }, 'Remate más próximo'), h('option', { value: 'precio' }, 'Menor precio')),
+    precio_max: h('input', { type: 'number', min: 0, step: 1000, inputmode: 'numeric', placeholder: 'Sin límite', value: params.get('precio_max') || '' }),
+    orden: h('select', { 'aria-label': 'Ordenar por', onchange: () => buscar() }, h('option', { value: 'nuevo' }, 'Más recientes'), h('option', { value: 'fecha' }, 'Remate más próximo'), h('option', { value: 'precio' }, 'Menor precio')),
   };
-  for (const k of ['departamento', 'orden']) if (params.get(k)) f[k].value = params.get(k);
+  for (const k of ['departamento', 'orden', 'tipo']) if (params.get(k)) f[k].value = params.get(k);
   const resultados = h('div');
-  const tipos = h('div', { class: 'tipos', role: 'group', 'aria-label': 'Tipo de bien' });
+  const zonaResultados = h('section', { class: 'inicio-bloque', id: 'resultados' },
+    h('div', { class: 'bloque-cab' }, h('h2', {}, 'Remates vigentes'), h('label', { class: 'orden' }, 'Ordenar por ', f.orden)),
+    resultados);
+  const tipos = h('div', { class: 'areas' });
   const cuenta = h('span', { class: 'cuenta' }, '…');
   const regiones = h('span', { class: 'cuenta' }, '…');
+  const semana = h('b', {}, '…');
+  const rebajados = h('b', {}, '…');
   const pila = h('div', { class: 'pila' });
   const cinta = h('a', { class: 'cinta oculto', href: '#/' });
   const vitrina = h('div', { class: 'vitrina' }, pila, escenaMartillo());
+  const fuentesVivas = h('div', { class: 'fuentes-vivas' });
 
   const pintarTipos = (porTipo = {}) => {
-    const total = Object.values(porTipo).reduce((a, b) => a + b, 0);
-    const lista = [['', 'Todo', total || null], ...Object.entries(TIPOS).filter(([k]) => porTipo[k]).sort((a, b) => porTipo[b[0]] - porTipo[a[0]]).map(([k, t]) => [k, t, porTipo[k]])];
-    tipos.replaceChildren(...lista.map(([k, t, n]) => {
-      const img = h('img', { src: `/img/${k ? (TIPO_FOTO[k] || 'deposito') : 'portada'}.jpg`, alt: '', loading: 'lazy' });
-      img.addEventListener('error', () => img.replaceWith(ilustracion(k || 'otro', k)));
-      return h('button', { type: 'button', class: 'tipo', 'aria-pressed': String(f.tipo.value === k),
-        onclick: (ev) => { f.tipo.value = k; tipos.querySelectorAll('.tipo').forEach((b) => b.setAttribute('aria-pressed', String(b === ev.currentTarget))); buscar(); resultados.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
-        img, h('span', { class: 'tipo-txt' }, h('strong', {}, t), n ? h('small', {}, `${n.toLocaleString('es-PE')} vigentes`) : null));
+    const lista = Object.entries(TIPOS).filter(([k]) => k !== 'otro' && (porTipo[k] || !Object.keys(porTipo).length))
+      .sort((a, b) => (porTipo[b[0]] || 0) - (porTipo[a[0]] || 0)).slice(0, 8);
+    tipos.replaceChildren(...lista.map(([k, t], i) => {
+      const img = h('img', { src: `/img/${TIPO_FOTO[k] || 'deposito'}.jpg`, alt: '', loading: 'lazy' });
+      img.addEventListener('error', () => img.replaceWith(ilustracion(k, k)));
+      return revelar(h('button', { type: 'button', class: 'area', 'data-k': k, 'aria-pressed': String(f.tipo.value === k),
+        onclick: () => { f.tipo.value = f.tipo.value === k ? '' : k; buscar(); irAResultados(); } },
+        h('span', { class: 'area-foto' }, img),
+        h('span', { class: 'area-txt' }, h('strong', {}, t), h('small', {}, porTipo[k] ? `${porTipo[k].toLocaleString('es-PE')} vigentes` : 'Ver remates'))), i);
     }));
   };
+  const irAResultados = () => zonaResultados.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 
   const esqueletos = () => h('div', { class: 'lista' }, Array.from({ length: 6 }, () => h('div', { class: 'tarjeta esqueleto' },
     h('div', { class: 'foto' }), h('div', { class: 'cuerpo' }, h('div', { class: 'linea', style: 'width:80%' }), h('div', { class: 'linea', style: 'width:50%' }), h('div', { class: 'linea', style: 'width:35%;height:22px' })))));
@@ -190,49 +198,171 @@ async function vistaBuscar() {
     const p = new URLSearchParams();
     for (const [k, el] of Object.entries(f)) if (el.value) p.set(k, el.value);
     history.replaceState(null, '', `#/?${p}`);
+    tipos.querySelectorAll('.area').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === f.tipo.value)));
     resultados.replaceChildren(esqueletos());
     try {
       const d = await api(`/api/remates?${p}`);
       resultados.replaceChildren(
         h('div', { class: 'resumen' }, h('span', {}, h('strong', {}, d.total.toLocaleString('es-PE')), d.total === 1 ? ' remate vigente' : ' remates vigentes'),
-          h('a', { href: '#/alertas', class: 'boton sec' }, 'Avisarme de remates como estos')),
-        d.resultados.length ? h('div', { class: 'lista' }, d.resultados.map((r, i) => revelar(tarjeta(r), i)))
-          : h('div', { class: 'vacio' }, h('p', {}, 'Ningún remate vigente coincide con tu búsqueda.'),
-            h('a', { href: '#/alertas', class: 'boton' }, 'Crear una alerta y recibir el próximo')),
+          h('a', { href: '#/alertas', class: 'boton sec' }, '🔔 Avisarme de remates como estos')),
+        d.resultados.length ? listaPaginada(d, p) : h('div', { class: 'vacio' }, h('p', {}, 'Ningún remate vigente coincide con tu búsqueda.'),
+          h('a', { href: '#/alertas', class: 'boton' }, 'Crear una alerta y recibir el próximo')),
       );
       sessionStorageSeguro('busqueda', Object.fromEntries(p));
     } catch (err) { resultados.replaceChildren(mensaje(err.message, true)); }
   };
+  const buscarYBajar = (e) => { buscar(e); irAResultados(); };
+  const atajo = (texto, filtro) => h('a', { href: '#/', onclick: (e) => {
+    e.preventDefault();
+    f.q.value = filtro.q || ''; f.tipo.value = filtro.tipo || ''; f.departamento.value = filtro.departamento || ''; f.precio_max.value = filtro.precio_max || '';
+    buscarYBajar();
+  } }, texto);
+
+  const paso = (n, titulo, texto, img, extra) => {
+    const foto = h('img', { src: `/img/${img}.jpg`, alt: '', loading: 'lazy' });
+    foto.addEventListener('error', () => foto.remove());
+    return revelar(h('article', { class: 'paso' }, h('div', { class: 'paso-foto' }, foto, h('span', { class: 'paso-num' }, n)),
+      h('div', { class: 'paso-txt' }, h('h3', {}, titulo), h('p', {}, texto), extra)), n);
+  };
+  const fotoBanda = h('img', { src: '/img/banda-rebaja.jpg', alt: '', loading: 'lazy' });
+  fotoBanda.addEventListener('error', () => fotoBanda.remove());
 
   render(
+    // 1. portada con buscador
     h('section', { class: 'portada' }, h('div', { class: 'portada-in' },
       h('div', {},
-        h('h1', {}, 'Los remates del Perú, antes que nadie'),
-        h('p', {}, 'Hoy hay ', cuenta, ' remates vigentes en ', regiones, ' departamentos: Poder Judicial, SUNAT, El Peruano, entidades del Estado y bancos.'),
+        h('p', { class: 'insignia' }, h('span', { class: 'punto', 'aria-hidden': 'true' }), 'Remates de todo el Perú · se actualiza 2 veces al día'),
+        h('h1', {}, 'Todos los remates del Perú, ', h('em', {}, 'en una sola lista')),
+        h('p', { class: 'bajada' }, 'Hoy hay ', cuenta, ' remates vigentes en ', regiones, ' departamentos. Nosotros buscamos en el Poder Judicial, SUNAT, bancos y el Estado. Tú eliges y te avisamos.'),
+        h('form', { class: 'buscador', onsubmit: buscarYBajar },
+          h('label', { class: 'q' }, 'Dónde o qué buscas', f.q),
+          h('label', {}, 'Departamento', f.departamento),
+          h('label', {}, 'Tipo de bien', f.tipo),
+          h('label', {}, 'Precio máximo (S/)', f.precio_max),
+          h('div', { class: 'buscador-botones' },
+            h('button', { type: 'submit', class: 'principal' }, 'Buscar remates'),
+            h('a', { class: 'boton campanita', href: '#/alertas' }, campana('campana chica'), 'Activar alertas'))),
+        h('p', { class: 'populares' }, 'Populares: ',
+          atajo('Terrenos en Piura', { tipo: 'terreno', departamento: 'PIURA' }), ' · ',
+          atajo('Casas en Lima', { tipo: 'casa', departamento: 'LIMA' }), ' · ',
+          atajo('Vehículos', { tipo: 'vehiculo' }), ' · ',
+          atajo('Hasta S/ 100 mil', { precio_max: 100000 })),
         cinta),
-      vitrina)),
-    h('form', { class: 'filtros', onsubmit: buscar, onchange: buscar },
-      h('label', { class: 'q' }, 'Dónde o qué buscas', f.q), h('label', {}, 'Departamento', f.departamento),
-      h('label', {}, 'Precio máximo (S/)', f.precio_max), h('label', {}, 'Ordenar por', f.orden),
-      f.tipo, h('button', { type: 'submit' }, 'Buscar')),
-    tipos,
-    resultados,
+      h('div', { class: 'portada-der' },
+        vitrina,
+        h('div', { class: 'flotante f1' }, h('span', { class: 'f-icono' }, '✓'), h('span', {}, h('b', {}, 'Remates nuevos cada día'), h('small', {}, 'Poder Judicial, SUNAT, bancos y Estado'))),
+        h('div', { class: 'flotante f2' }, campana('campana chica'), h('span', {}, h('b', {}, 'Te avisamos cada mañana'), h('small', {}, 'Y al instante lo que se cierra pronto')))))),
+
+    // 2. explorar por tipo
+    h('section', { class: 'inicio-bloque' },
+      h('div', { class: 'bloque-cab' }, h('h2', {}, 'Explora por tipo de bien'), h('a', { href: '#/', onclick: (e) => { e.preventDefault(); f.tipo.value = ''; buscarYBajar(); } }, 'Ver todos los remates →')),
+      tipos),
+
+    // 3. resultados
+    zonaResultados,
+
+    // 4. así de fácil
+    h('section', { class: 'inicio-bloque' },
+      h('h2', {}, 'Así de fácil'),
+      h('div', { class: 'pasos' },
+        paso(1, 'Busca por lugar y precio', 'Escribe un distrito o una palabra, elige el departamento y el precio que puedes pagar. Ves todos los remates vigentes con foto, fecha y precio base.', 'paso-buscar'),
+        paso(2, 'Activa tu alerta', 'Dinos qué buscas y dónde. Cada mañana te llega un correo con lo nuevo, y al instante lo que se cierra en menos de 3 días.', 'paso-alerta',
+          h('a', { class: 'boton sec chico', href: '#/alertas' }, 'Crear mi alerta')),
+        paso(3, 'Participa con información', 'Abre la ficha: precio base, convocatoria, cuánto necesitas para participar y el enlace a la fuente oficial para inscribirte.', 'paso-participar'))),
+
+    // 5. banda: el precio baja
+    h('section', { class: 'banda' },
+      h('div', { class: 'banda-foto' }, fotoBanda),
+      h('div', { class: 'banda-txt' },
+        h('h2', {}, '¿Sabías que el precio baja si nadie compra?'),
+        h('p', {}, 'En los remates judiciales, si en una convocatoria no hay postores, en la siguiente el precio base baja 15 %. Hoy hay ', rebajados, ' remates ya rebajados.'),
+        h('ol', { class: 'escalera' },
+          h('li', { class: 'hecho' }, h('span', {}, 'Tasación'), h('b', {}, 'S/ 300,000')),
+          h('li', { class: 'hecho' }, h('span', {}, '1.ª convocatoria (2/3 de la tasación)'), h('b', {}, 'S/ 200,000')),
+          h('li', { class: 'actual' }, h('span', {}, '2.ª convocatoria · te avisamos'), h('b', {}, 'S/ 170,000')),
+          h('li', {}, h('span', {}, '3.ª convocatoria'), h('b', {}, 'S/ 144,500'))),
+        h('a', { class: 'boton principal', href: '#/alertas' }, 'Avisarme cuando baje de precio'))),
+
+    // 6. fuentes
+    h('section', { class: 'inicio-bloque' },
+      h('div', { class: 'bloque-cab' }, h('h2', {}, 'De dónde salen los remates'), h('a', { href: '#/fuentes' }, 'Ver la cobertura completa →')),
+      h('p', { class: 'sub' }, 'Revisamos las fuentes oficiales dos veces al día. Esta semana entraron ', semana, ' remates nuevos.'),
+      fuentesVivas),
+
+    // 7. qué puedes hacer
+    h('section', { class: 'inicio-bloque' },
+      h('h2', {}, 'Qué puedes hacer en Alerta Remates'),
+      h('div', { class: 'puedes' },
+        h('div', { class: 'puedes-col' }, h('h3', {}, 'Encuentra remates'),
+          enlace('#/', 'Buscar remates', 'Casas, terrenos, locales, vehículos y maquinaria de todo el Perú en una sola lista.'),
+          enlace('#/?orden=fecha', 'Los que se cierran pronto', 'Ordena por fecha para no perder un remate que está por cerrar.'),
+          enlace('#/aportar', 'Aportar un remate', '¿Viste uno en el diario o en Facebook? Envíalo y lo publicamos.')),
+        h('div', { class: 'puedes-col' }, h('h3', {}, 'Entérate primero'),
+          enlace('#/alertas', 'Alertas por correo', 'Cada mañana lo nuevo que coincide con lo que buscas.'),
+          enlace('#/alertas', 'Aviso de rebajas', 'Te avisamos cuando un remate pasa a 2.ª o 3.ª convocatoria.'),
+          enlace('#/planes', 'Ficha de riesgo (Pro)', 'Cargas, ocupación y lo que debes revisar antes de ofertar.')),
+        h('div', { class: 'puedes-col' }, h('h3', {}, 'Tu cuenta'),
+          enlace('#/alertas', 'Mis alertas', 'Crea, revisa y borra tus alertas cuando quieras.'),
+          enlace('#/planes', 'Plan Pro', `Hasta 15 alertas y correo diario por ${PRECIO_PRO}.`),
+          enlace('#/fuentes', 'Cobertura', 'Qué fuentes revisamos y cuándo se actualizaron.')))),
+
+    // 8. preguntas frecuentes
+    h('section', { class: 'inicio-bloque faq' },
+      h('h2', {}, 'Preguntas frecuentes'),
+      pregunta('¿Necesito una cuenta para buscar?', 'No. Puedes buscar y ver todos los remates sin cuenta. Solo necesitas tu correo para crear alertas.'),
+      pregunta('¿De dónde vienen los remates?', 'De fuentes oficiales y públicas: el Poder Judicial (REMAJU), el diario oficial El Peruano, SUNAT, Aduanas, PRONABI, la SBN, entidades del Estado y los catálogos de bancos. Siempre enlazamos la fuente original.'),
+      pregunta('¿Ustedes venden los bienes?', 'No. Alerta Remates no es parte de ninguna entidad ni cobra comisión por los remates. Te mostramos la información y te llevamos a la fuente oficial para participar.'),
+      pregunta('¿Qué es una convocatoria?', 'Cada intento de remate. Si en la primera nadie ofrece, se convoca otra vez con un precio base 15 % menor. Por eso conviene seguir los remates que te interesan.'),
+      pregunta('¿Cómo participo?', 'Revisa las bases en la fuente oficial, deposita la garantía que pide (en los remates judiciales, el 10 % del valor de tasación) e inscríbete antes de la fecha límite.')),
   );
   pintarTipos();
   buscar();
+  // si llegó con un filtro (enlace del pie o de un correo), va directo a la lista
+  if (['q', 'tipo', 'departamento', 'precio_max'].some((k) => params.get(k))) setTimeout(irAResultados, 50);
   api('/api/portada').then((d) => {
     contar(cuenta, d.total); contar(regiones, Object.keys(d.por_departamento).length);
+    semana.textContent = (d.semana ?? 0).toLocaleString('es-PE');
+    rebajados.textContent = (d.rebajados ?? 0).toLocaleString('es-PE');
     pintarTipos(d.por_tipo);
-    // tres remates reales (foto del aviso o vista satelital) en la portada
     girarCinta(cinta, d.destacados || []);
+    fuentesVivas.replaceChildren(...Object.entries(d.por_fuente || {}).sort((a, b) => b[1] - a[1]).map(([k, n], i) =>
+      revelar(h('div', { class: 'fuente-viva' }, h('b', {}, n.toLocaleString('es-PE')), h('span', {}, FUENTES[k] || k)), i)));
     const reales = (d.destacados || []).slice(0, 3);
     if (reales.length) {
       vitrina.classList.add('con-fotos');
       pila.replaceChildren(...reales.map((r) => h('a', { class: 'carta', href: `#/remate/${r.id}`, title: tituloBonito(r.titulo) },
         foto(r), h('span', { class: 'carta-pie' }, h('b', {}, soles(r.precio_base, r.moneda)), ' ', lugar(r).split(',')[0]))));
     }
-  }).catch(() => { cuenta.textContent = 'cientos de'; regiones.textContent = 'varios'; });
+  }).catch(() => { cuenta.textContent = 'cientos de'; regiones.textContent = 'varios'; semana.textContent = 'decenas de'; rebajados.textContent = 'varios'; });
 }
+
+/** Muestra 9 remates y un botón para ver más (primero los ya cargados, luego la página siguiente). */
+function listaPaginada(d, p) {
+  const lista = h('div', { class: 'lista' });
+  let pendientes = [...d.resultados], pagina = 0, mostrados = 0;
+  const boton = h('button', { type: 'button', class: 'sec ver-mas' });
+  const mostrar = (n) => {
+    pendientes.splice(0, n).forEach((r) => { lista.append(revelar(tarjeta(r), mostrados)); mostrados++; });
+    const faltan = d.total - mostrados;
+    boton.textContent = `Ver más remates (${faltan.toLocaleString('es-PE')})`;
+    boton.hidden = faltan <= 0;
+  };
+  boton.addEventListener('click', async () => {
+    if (!pendientes.length) {
+      boton.disabled = true;
+      try { const q = new URLSearchParams(p); q.set('pagina', String(++pagina)); pendientes = (await api(`/api/remates?${q}`)).resultados || []; }
+      catch { pagina--; }
+      boton.disabled = false;
+      if (!pendientes.length) { boton.hidden = true; return; }
+    }
+    mostrar(12);
+  });
+  mostrar(9);
+  return h('div', {}, lista, h('div', { class: 'centro' }, boton));
+}
+
+const enlace = (href, titulo, texto) => h('a', { class: 'puedes-item', href }, h('b', {}, titulo), h('span', {}, texto));
+const pregunta = (q, r) => h('details', {}, h('summary', {}, q), h('p', {}, r));
 
 /** Cinta con los remates recién publicados: cambia cada 4 segundos (quieta si se piden menos animaciones). */
 function girarCinta(el, lista) {
