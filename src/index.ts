@@ -1,4 +1,4 @@
-import { avisarInmediatos, enviarCorreo, htmlResumen } from './alertas/correo';
+import { asuntoDiario, avisarInmediatos, enviarCorreo, htmlDiario, htmlResumen } from './alertas/correo';
 import { cruzar, marcarResumenEnviado, pendientesResumen } from './alertas/motor';
 import { costoParticipacion } from './core/dinero';
 import { ok, supabaseServicio } from './core/db';
@@ -474,14 +474,17 @@ export default {
 
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const sb = supabaseServicio(env);
+    if (event.cron === '0 12 * * *') {
+      // 7 a. m. Lima: correo diario del plan Pro (lo nuevo y las rebajas de las dos corridas del día anterior)
+      for (const [email, lista] of await pendientesResumen(sb, 'diario')) {
+        if (await enviarCorreo(env, email, asuntoDiario(lista), htmlDiario(lista, env.APP_URL ?? ''))) await marcarResumenEnviado(sb, email, 'diario');
+      }
+      return;
+    }
     if (event.cron === '0 13 * * 1') {
       // lunes 8 a. m. Lima: resumen semanal del plan gratis
-      const porUsuario = await pendientesResumen(sb);
-      for (const [email, lista] of porUsuario) {
-        if (lista[0].plan !== 'pro') {
-          await enviarCorreo(env, email, `Tu resumen semanal: ${lista.length} remate(s)`, htmlResumen(lista, env.APP_URL ?? ''));
-        }
-        await marcarResumenEnviado(sb, email);
+      for (const [email, lista] of await pendientesResumen(sb, 'resumen')) {
+        if (await enviarCorreo(env, email, `Tu resumen semanal: ${lista.length} remate(s)`, htmlResumen(lista, env.APP_URL ?? ''))) await marcarResumenEnviado(sb, email, 'resumen');
       }
       return;
     }

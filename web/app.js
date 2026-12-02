@@ -386,7 +386,7 @@ async function vistaAlertas() {
     h('h1', {}, 'Mis alertas'),
     h('p', { class: 'sub' }, `${yo.email} · Plan ${yo.plan === 'pro' ? 'Pro' : 'gratis'} · ${yo.filtros.length} de ${yo.limite_filtros} alerta(s)`,
       ' · ', h('a', { href: '#/', onclick: () => supabase.auth.signOut() }, 'Salir')),
-    yo.plan !== 'pro' ? mensaje('Con el plan gratis recibes un resumen cada lunes. Con Pro te avisamos el mismo día que se publica el remate.') : null,
+    yo.plan !== 'pro' ? mensaje('Con el plan gratis recibes un resumen cada lunes. Con Pro te llega cada mañana todo lo nuevo, y al instante lo que se cierra en menos de 3 días.') : null,
     yo.filtros.length ? h('div', { class: 'lista', style: 'margin:14px 0' }, yo.filtros.map((x) => h('div', { class: 'tarjeta simple' },
       h('div', { class: 'titulo' }, x.nombre),
       h('div', { class: 'meta' }, [
@@ -494,7 +494,7 @@ function vistaPlanes() {
         h('ul', {}, h('li', {}, 'Buscador de remates de todo el Perú'), h('li', {}, '1 alerta'), h('li', {}, 'Resumen semanal por correo los lunes'),
           h('li', {}, 'Calculadora de depósito'))),
       h('div', { class: 'caja plan-pro' }, h('h2', {}, 'Pro'), h('div', { class: 'precio' }, PRECIO_PRO),
-        h('ul', {}, h('li', {}, 'Aviso el mismo día que se publica'), h('li', {}, 'Hasta 15 alertas'), h('li', {}, 'Aviso cuando un remate baja de precio'),
+        h('ul', {}, h('li', {}, 'Correo cada mañana con todo lo nuevo'), h('li', {}, 'Aviso al instante si un remate se cierra en menos de 3 días'), h('li', {}, 'Hasta 15 alertas'), h('li', {}, 'Aviso cuando un remate baja de precio'),
           h('li', {}, 'Ficha de riesgo antes de ofertar'), h('li', {}, 'Historial de precios por convocatoria')),
         h('p', { class: 'sub' }, 'Cobro mensual con tarjeta a través de Mercado Pago. Cancelas cuando quieras desde tu cuenta de Mercado Pago.'),
         estadoPago, botonPro)),

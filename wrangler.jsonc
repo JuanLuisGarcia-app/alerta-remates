@@ -11,7 +11,7 @@
   "triggers": {
     // 11:00 UTC = 6 a. m. Lima (recolección diaria); 23:00 UTC = 6 p. m. Lima (segunda pasada)
     // lunes 13:00 UTC = 8 a. m. Lima (resumen semanal del plan gratis)
-    "crons": ["0 11 * * *", "0 23 * * *", "0 13 * * 1"]
+    "crons": ["0 11 * * *", "0 23 * * *", "0 12 * * *", "0 13 * * 1"]
   },
   "limits": { "cpu_ms": 300000 },
   "vars": {
