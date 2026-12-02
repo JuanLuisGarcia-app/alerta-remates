@@ -24,9 +24,9 @@ export const FOTOS: Record<string, string> = {
 const ESTILO_PERSONAS = 'photorealistic candid documentary photograph, natural light, 35mm lens, authentic Peruvian people, no text, no watermark, no logos';
 export const ESCENAS: Record<string, string> = {
   'paso-buscar': 'young Peruvian woman in her late twenties sitting at a kitchen table at home in Lima, browsing property listings on a laptop, relaxed smile, warm afternoon light',
-  'paso-alerta': 'Peruvian man in his forties wearing a polo shirt standing on a sunny street in Piura, looking pleased at a notification on his smartphone',
+  'paso-alerta': 'close-up of a smiling middle-aged Peruvian man holding a smartphone in his hand, outdoors on a sunny city street with colonial buildings, shallow depth of field',
   'paso-participar': 'Peruvian couple in their thirties standing in front of a two-story house in a residential neighborhood, holding a folder of documents, hopeful expression',
-  'banda-rebaja': 'Peruvian investor in his fifties wearing a shirt reviewing printed property documents and a calculator on a wooden desk in a bright office, focused',
+  'banda-rebaja': 'property documents, a calculator, a pen and a brass house key on a wooden desk in a bright office, hands of a person taking notes, top-down view',
 };
 
 export async function generarFoto(env: Env, clave: string, semilla?: number): Promise<number> {
