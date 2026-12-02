@@ -68,9 +68,9 @@ const depOpciones = (vacio) => [h('option', { value: '' }, vacio), ...DEPARTAMEN
 
 
 // ---------- ilustraciones (cuando el remate no trae foto) ----------
-const FONDOS = ['#d7e6e1', '#ece4cc', '#dfe4ee', '#f0ddd8', '#e1ead2'];
+const FONDOS = ['#dbe4f5', '#ece4cc', '#dfe4ee', '#f0ddd8', '#e8ecf6'];
 const semilla = (s = '') => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
-const T = '#0f3b34', L = '#d9a21b', R = '#c8372d', B = '#fff';
+const T = '#0f2a5c', L = '#d9a21b', R = '#c8372d', B = '#fff';
 const DIBUJOS = {
   casa: `<path d="M48 70 80 44l32 26v30H48z" fill="${B}" stroke="${T}" stroke-width="3" stroke-linejoin="round"/><path d="M40 72 80 38l40 34" fill="none" stroke="${R}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><rect x="72" y="78" width="16" height="22" fill="${L}" stroke="${T}" stroke-width="3"/><rect x="56" y="70" width="11" height="10" fill="${T}"/><rect x="93" y="70" width="11" height="10" fill="${T}"/>`,
   departamento: `<rect x="56" y="22" width="48" height="78" fill="${B}" stroke="${T}" stroke-width="3"/>${[0,1,2,3,4].map((f) => [0,1,2].map((c) => `<rect x="${63 + c * 13}" y="${30 + f * 13}" width="8" height="8" fill="${(f + c) % 3 ? T : L}"/>`).join('')).join('')}<rect x="73" y="88" width="14" height="12" fill="${R}"/>`,

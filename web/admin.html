@@ -134,7 +134,7 @@
     async function pintarFotos() {
       const cfg = await fetch('/api/config').then((r) => r.json());
       $('#fotos').replaceChildren(...(cfg.fotos || []).map((k) => {
-        const img = el('img'); img.src = `/img/${k}.jpg?v=${Date.now()}`; img.style.cssText = 'width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:#e3ebe8';
+        const img = el('img'); img.src = `/img/${k}.jpg?v=${Date.now()}`; img.style.cssText = 'width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:#e3e9f3';
         const b = el('button', 'Cambiar'); b.className = 'sec'; b.style.width = '100%';
         b.onclick = async () => { b.disabled = true; b.textContent = 'Generando…'; try { await api(`/api/admin/foto?clave=${k}`, { method: 'POST' }); img.src = `/img/${k}.jpg?v=${Date.now()}`; } catch (e) { alert(e.message); } b.disabled = false; b.textContent = 'Cambiar'; };
         const c = el('div'); c.append(img, el('div', k, { className: 'meta' }), b); return c;
