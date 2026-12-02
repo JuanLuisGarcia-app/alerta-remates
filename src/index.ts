@@ -353,7 +353,8 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
     if (m === 'POST' && ruta === '/api/admin/foto') {
       // vuelve a generar una foto referencial (otra semilla) si la anterior no gustó
       const clave = url.searchParams.get('clave') ?? '';
-      const bytes = await generarFoto(env, clave, Math.floor(Math.random() * 1e9));
+      // con semilla sale otra versión; si el modelo la rechaza, se genera sin semilla
+      const bytes = await generarFoto(env, clave, Math.floor(Math.random() * 1e9)).catch(() => generarFoto(env, clave));
       return json({ ok: true, clave, bytes });
     }
     if (m === 'POST' && ruta === '/api/admin/geo') {

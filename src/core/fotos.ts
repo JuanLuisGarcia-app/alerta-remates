@@ -36,6 +36,8 @@ export async function generarFoto(env: Env, clave: string, semilla?: number): Pr
   const r = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt, steps: 8, ...(semilla ? { seed: semilla } : {}) }) as { image?: string };
   if (!r.image) throw new Error('La IA no devolvió imagen');
   const bytes = Uint8Array.from(atob(r.image), (c) => c.charCodeAt(0));
+  // una imagen casi vacía es la que el modelo devuelve cuando bloquea el pedido: no se guarda
+  if (bytes.length < 20000) throw new Error('La IA devolvió una imagen vacía');
   await env.IMG.put(`${clave}.jpg`, bytes, { metadata: { creado: new Date().toISOString() } });
   return bytes.length;
 }
