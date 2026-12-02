@@ -22,7 +22,8 @@ const DEPARTAMENTOS = ['AMAZONAS','ANCASH','APURIMAC','AREQUIPA','AYACUCHO','CAJ
   'LA LIBERTAD','LAMBAYEQUE','LIMA','LORETO','MADRE DE DIOS','MOQUEGUA','PASCO','PIURA','PUNO','SAN MARTIN','TACNA','TUMBES','UCAYALI'];
 const FUENTES = { remaju: 'Poder Judicial', sunat_tributos: 'SUNAT', sunat_aduanas: 'Aduanas', pronabi: 'PRONABI', sbn: 'SBN', indecopi: 'Indecopi',
   sat_lima: 'SAT Lima', bbva: 'BBVA', bancos_otros: 'Banco / caja', el_peruano: 'El Peruano', aportes: 'Aporte verificado',
-  estado_otros: 'Entidad del Estado', bbva_adjudicados: 'BBVA adjudicado' };
+  estado_otros: 'Entidad del Estado', bbva_adjudicados: 'BBVA adjudicado',
+  ordesa_adjudicados: 'Adjudicado de banco', vmc_subastas: 'VMC Subastas' };
 const NIVEL = { facil: ['Fácil', 'verde'], medio: ['Medio', 'ambar'], dificil: ['Difícil', 'rojo'] };
 
 // ---------- utilidades ----------

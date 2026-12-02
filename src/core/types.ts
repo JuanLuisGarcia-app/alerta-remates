@@ -76,6 +76,14 @@ export interface Recolector {
   nivel: Nivel;
   /** Devuelve los remates encontrados. Lanza error si la fuente cambió de formato. */
   recolectar(ctx: Ctx): Promise<RemateNuevo[]>;
+  /** Catálogo de venta: lo que deja de aparecer en la lista se da de baja. */
+  listaCompleta?: boolean;
+  /** Quita lo que ya está publicado por otra fuente (vigentes de la base). */
+  depurar?: (items: RemateNuevo[], existentes: Existente[]) => RemateNuevo[] | Promise<RemateNuevo[]>;
+}
+
+export interface Existente {
+  fuente_id: string; departamento: string | null; area_m2: number | null; precio_base: number | null;
 }
 
 export interface Env {
