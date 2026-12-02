@@ -1,5 +1,5 @@
 import { asuntoDiario, avisarInmediatos, enviarCorreo, htmlDiario, htmlResumen } from './alertas/correo';
-import { cruzar, marcarResumenEnviado, pendientesResumen } from './alertas/motor';
+import { coincide, cruzar, filtroDeFila, marcarResumenEnviado, pendientesResumen, type RemateFila } from './alertas/motor';
 import { costoParticipacion } from './core/dinero';
 import { ok, supabaseServicio } from './core/db';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -107,6 +107,17 @@ async function api(req: Request, env: Env, ctxW: ExecutionContext): Promise<Resp
 
   // ---------- públicas ----------
   if (m === 'GET' && ruta === '/api/remates') return json(await buscar(sb, url.searchParams));
+  if (m === 'POST' && ruta === '/api/vista-previa') {
+    // cuántos remates vigentes cumple una alerta (mientras el usuario la arma) y cuántos llegan por semana
+    const b = await req.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
+    const f = filtroDeFila({ ...b, id: 'previa', usuario_id: 'previa', nombre: 'previa' });
+    const vigentes = ok(await sb.from('remates').select(`${COLUMNAS_LISTA}, direccion, revisado, url_fuente`).eq('estado', 'vigente').eq('revisado', true).limit(10000)) as unknown as (RemateFila & { creado_en: string })[];
+    const hace7 = Date.now() - 7 * 864e5;
+    const si = vigentes.filter((r) => coincide(r, f, f.solo_rebajas && (r.convocatoria ?? 1) >= 2 ? 'rebaja' : 'nuevo'));
+    const muestras = [...si].sort((a, b2) => Number(!!b2.imagen_url) - Number(!!a.imagen_url)
+      || String(a.fecha_remate ?? '9').localeCompare(String(b2.fecha_remate ?? '9'))).slice(0, 4);
+    return json({ total: si.length, semana: si.filter((r) => new Date(r.creado_en).getTime() > hace7).length, de: vigentes.length, muestras });
+  }
   if (m === 'GET' && ruta === '/api/portada') {
     // números de la portada: cuántos remates vigentes hay, por tipo y por departamento
     const filas = ok(await sb.from('remates').select('tipo_bien, departamento').eq('estado', 'vigente').eq('revisado', true).limit(10000)) as { tipo_bien: string; departamento: string | null }[];

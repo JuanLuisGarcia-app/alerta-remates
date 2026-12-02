@@ -353,59 +353,212 @@ async function vistaRemate(id) {
   calcular();
 }
 
+// ---------- alertas ----------
+const COLORES_ALERTA = ['lacre', 'laton', 'menta', 'cielo', 'ciruela'];
+const PRECIOS_RAPIDOS = [[50000, 'Hasta S/ 50 mil'], [100000, 'Hasta S/ 100 mil'], [250000, 'Hasta S/ 250 mil'], [500000, 'Hasta S/ 500 mil'], [null, 'Sin límite']];
+const listaDe = (s) => { if (Array.isArray(s)) return s; try { return JSON.parse(s || '[]'); } catch { return []; } };
+const miles = (n) => n >= 1e6 ? `${(n / 1e6).toLocaleString('es-PE', { maximumFractionDigits: 1 })} M` : n >= 1000 ? `${Math.round(n / 1000)} mil` : String(n);
+const sinMovimiento = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Campana que se mueve: el símbolo de las alertas. */
+function campana(clase = 'campana') {
+  const caja = h('span', { class: clase, 'aria-hidden': 'true' });
+  caja.innerHTML = '<svg viewBox="0 0 64 64"><g class="cuerpo-campana"><path d="M32 8c-11 0-18 8-18 19v11l-6 9h48l-6-9V27C50 16 43 8 32 8z" fill="#ffc93c" stroke="#2a1d00" stroke-width="3" stroke-linejoin="round"/><path d="M20 30c0-7 4-12 10-13" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".75"/><rect x="28" y="3" width="8" height="7" rx="3" fill="#2a1d00"/></g><circle class="badajo" cx="32" cy="52" r="5.5" fill="#ff4b3e" stroke="#2a1d00" stroke-width="3"/></svg>';
+  return caja;
+}
+
+/** Número que sube hasta el valor. */
+function contarHasta(el, valor) {
+  const desde = Number(el.dataset.v || 0);
+  el.dataset.v = String(valor);
+  if (sinMovimiento || desde === valor) { el.textContent = valor.toLocaleString('es-PE'); return; }
+  const t0 = performance.now(), dur = 600;
+  const paso = (t) => {
+    const k = Math.min(1, (t - t0) / dur);
+    el.textContent = Math.round(desde + (valor - desde) * (1 - (1 - k) ** 3)).toLocaleString('es-PE');
+    if (k < 1) requestAnimationFrame(paso);
+  };
+  requestAnimationFrame(paso);
+}
+
+/** "Casas y terrenos en Piura hasta S/ 100 mil": resumen de una alerta. */
+function describirAlerta(a) {
+  const tipos = listaDe(a.tipos).map((t) => TIPOS[t]);
+  const deps = listaDe(a.departamentos).map(nombrePropio);
+  const que = tipos.length ? (tipos.length > 2 ? `${tipos.slice(0, 2).join(', ')} y más` : tipos.join(' y ')) : 'Remates';
+  const donde = deps.length ? ` en ${deps.length > 2 ? `${deps.slice(0, 2).join(', ')} y más` : deps.join(' y ')}` : ' en todo el Perú';
+  const cuanto = a.precio_max ? ` hasta S/ ${miles(Number(a.precio_max))}` : '';
+  return `${que}${donde}${cuanto}`;
+}
+
+const vistaPrevia = (cuerpo) => api('/api/vista-previa', { method: 'POST', body: cuerpo });
+
+function tarjetaAlerta(x, i, borrar) {
+  const color = COLORES_ALERTA[i % COLORES_ALERTA.length];
+  const num = h('b', { class: 'al-num' }, '…');
+  const tipos = listaDe(x.tipos);
+  const deps = listaDe(x.departamentos);
+  const chips = [
+    ...(deps.length ? deps.map(nombrePropio) : ['Todo el Perú']),
+    x.precio_min ? `desde S/ ${miles(Number(x.precio_min))}` : null,
+    x.precio_max ? `hasta S/ ${miles(Number(x.precio_max))}` : null,
+    x.palabras ? `“${x.palabras}”` : null,
+    x.solo_rebajas ? 'Solo rebajas' : null,
+  ].filter(Boolean);
+  const tarjeta = h('article', { class: `al-tarjeta ${color}` },
+    h('div', { class: 'al-cabeza' },
+      h('div', { class: 'al-dibujos' }, (tipos.length ? tipos.slice(0, 3) : ['casa', 'terreno', 'vehiculo']).map((t) => ilustracion(t, x.id, true, 'meet'))),
+      h('span', { class: 'al-pulso', 'aria-hidden': 'true' })),
+    h('div', { class: 'al-cuerpo' },
+      h('h3', {}, x.nombre),
+      h('div', { class: 'al-chips' }, chips.map((c) => h('span', {}, c))),
+      h('p', { class: 'al-hoy' }, num, ' remates coinciden hoy'),
+      h('div', { class: 'al-acciones' },
+        h('a', { class: 'boton', href: '#/', onclick: () => sessionStorageSeguro('busqueda', { tipo: tipos[0] || '', departamento: deps[0] || '', precio_max: x.precio_max || '', q: '' }) }, 'Ver remates'),
+        h('button', { class: 'al-borrar', type: 'button', 'aria-label': `Borrar la alerta ${x.nombre}`, onclick: (e) => {
+          const b = e.currentTarget;
+          if (b.dataset.seguro !== '1') { b.dataset.seguro = '1'; b.textContent = '¿Seguro? Toca otra vez'; return; }
+          tarjeta.classList.add('saliendo');
+          setTimeout(() => borrar(x.id), sinMovimiento ? 0 : 280);
+        } }, 'Borrar'))));
+  vistaPrevia({ tipos, departamentos: deps, distritos: listaDe(x.distritos), precio_min: x.precio_min, precio_max: x.precio_max, palabras: x.palabras, solo_rebajas: x.solo_rebajas })
+    .then((r) => contarHasta(num, r.total)).catch(() => { num.textContent = '—'; });
+  return revelar(tarjeta, i);
+}
+
 async function vistaAlertas() {
   if (!token()) return vistaEntrar();
   let yo;
   try { yo = await api('/api/yo'); } catch (e) { await supabase.auth.signOut(); return vistaEntrar(e.message); }
   const previa = sessionStorageSeguro('busqueda') || {};
-  const f = {
-    nombre: h('input', { required: true, value: previa.q ? `Remates: ${previa.q}` : 'Mi alerta', maxlength: 60 }),
-    tipos: h('select', { multiple: true, size: 5 }, Object.entries(TIPOS).map(([v, t]) => h('option', { value: v, selected: previa.tipo === v }, t))),
-    departamentos: h('select', { multiple: true, size: 5 }, DEPARTAMENTOS.map((d) => h('option', { value: d, selected: previa.departamento === d }, d))),
-    distritos: h('input', { placeholder: 'Ej.: Castilla, Veintiséis de Octubre' }),
-    precio_min: h('input', { type: 'number', min: 0, step: 1000 }),
-    precio_max: h('input', { type: 'number', min: 0, step: 1000, value: previa.precio_max || '' }),
-    palabras: h('input', { placeholder: 'Ej.: esquina, avenida, 4x4', value: previa.q || '' }),
-    solo_rebajas: h('input', { type: 'checkbox', style: 'width:auto' }),
-  };
+  const pro = yo.plan === 'pro';
+  const lleno = yo.filtros.length >= yo.limite_filtros;
+
+  // ---- lo que el usuario va eligiendo ----
+  const sel = { tipos: new Set(previa.tipo ? [previa.tipo] : []), departamentos: new Set(previa.departamento ? [previa.departamento] : []), precio_max: previa.precio_max ? Number(previa.precio_max) : null };
+  let nombreTocado = false;
+  const nombre = h('input', { required: true, maxlength: 60, oninput: () => { nombreTocado = true; } });
+  const distritos = h('input', { placeholder: 'Ej.: Castilla, Miraflores', oninput: () => refrescar() });
+  const precio_min = h('input', { type: 'number', min: 0, step: 1000, inputmode: 'numeric', placeholder: 'Sin mínimo', oninput: () => refrescar() });
+  const precio_max = h('input', { type: 'number', min: 0, step: 1000, inputmode: 'numeric', placeholder: 'Sin máximo', value: sel.precio_max || '',
+    oninput: () => { sel.precio_max = precio_max.value ? Number(precio_max.value) : null; marcarPrecios(); refrescar(); } });
+  const palabras = h('input', { placeholder: 'Ej.: esquina, avenida, 4x4', value: previa.q || '', oninput: () => refrescar() });
+  const rebajas = h('input', { type: 'checkbox', role: 'switch', onchange: () => refrescar() });
   const estado = h('div');
+
+  const alternar = (conj, valor, boton) => {
+    conj.has(valor) ? conj.delete(valor) : conj.add(valor);
+    boton.setAttribute('aria-pressed', String(conj.has(valor)));
+    refrescar();
+  };
+  const tiles = Object.entries(TIPOS).filter(([v]) => v !== 'otro').map(([v, t]) => {
+    const b = h('button', { type: 'button', class: `al-tile t-${v}`, 'aria-pressed': String(sel.tipos.has(v)), onclick: () => alternar(sel.tipos, v, b) },
+      ilustracion(v, v, true, 'meet'), h('span', {}, t));
+    return b;
+  });
+  const deps = DEPARTAMENTOS.map((d) => {
+    const b = h('button', { type: 'button', class: 'al-dep', 'aria-pressed': String(sel.departamentos.has(d)), onclick: () => alternar(sel.departamentos, d, b) }, nombrePropio(d));
+    return b;
+  });
+  const botonesPrecio = PRECIOS_RAPIDOS.map(([v, t]) => h('button', { type: 'button', class: 'al-pill', 'data-v': String(v),
+    onclick: () => { sel.precio_max = v; precio_max.value = v ?? ''; marcarPrecios(); refrescar(); } }, t));
+  const marcarPrecios = () => botonesPrecio.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(sel.precio_max))));
+  marcarPrecios();
+
+  // ---- vista previa en vivo ----
+  const total = h('b', { class: 'al-total' }, '0');
+  const totalMovil = h('b', {}, '0');
+  const semana = h('span');
+  const fotos = h('div', { class: 'al-fotos' });
+  const resumen = h('p', { class: 'al-resumen' });
+  const vivo = h('aside', { class: 'al-vivo', 'aria-live': 'polite' });
+  const cuerpo = () => ({
+    tipos: [...sel.tipos], departamentos: [...sel.departamentos],
+    distritos: distritos.value.split(',').map((x) => x.trim()).filter(Boolean),
+    precio_min: precio_min.value || null, precio_max: sel.precio_max, palabras: palabras.value, solo_rebajas: rebajas.checked,
+  });
+  let espera, turno = 0;
+  function refrescar() {
+    const c = cuerpo();
+    resumen.textContent = describirAlerta(c);
+    if (!nombreTocado) nombre.value = describirAlerta(c).slice(0, 60);
+    clearTimeout(espera);
+    espera = setTimeout(async () => {
+      const mio = ++turno;
+      try {
+        const r = await vistaPrevia(c);
+        if (mio !== turno) return;
+        contarHasta(total, r.total);
+        contarHasta(totalMovil, r.total);
+        semana.textContent = r.semana ? `${r.semana} entraron en los últimos 7 días` : 'Te avisamos apenas aparezca uno nuevo';
+        fotos.replaceChildren(...r.muestras.map((m) => h('a', { href: `#/remate/${m.id}`, class: 'al-mini', title: tituloBonito(m.titulo) },
+          foto(m), h('span', {}, soles(m.precio_base, m.moneda)))));
+        vivo.classList.toggle('cero', r.total === 0);
+        vivo.classList.remove('late'); void vivo.offsetWidth; vivo.classList.add('late');
+      } catch { /* se intenta en el próximo cambio */ }
+    }, 250);
+  }
+
   const crear = async (e) => {
     e.preventDefault();
-    const sel = (el) => [...el.selectedOptions].map((o) => o.value);
+    const boton = e.target.querySelector('button[type=submit]');
+    boton.disabled = true;
     try {
-      await api('/api/filtros', { method: 'POST', body: {
-        nombre: f.nombre.value, tipos: sel(f.tipos), departamentos: sel(f.departamentos), distritos: f.distritos.value,
-        precio_min: f.precio_min.value, precio_max: f.precio_max.value, palabras: f.palabras.value, solo_rebajas: f.solo_rebajas.checked } });
+      await api('/api/filtros', { method: 'POST', body: { nombre: nombre.value, ...cuerpo() } });
+      try { sessionStorage.removeItem('busqueda'); } catch { /* sin almacenamiento */ }
       vistaAlertas();
-    } catch (err) { estado.replaceChildren(mensaje(err.message, true)); }
+    } catch (err) { estado.replaceChildren(mensaje(err.message, true)); boton.disabled = false; }
   };
   const borrar = async (id) => { await api(`/api/filtros/${id}`, { method: 'DELETE' }); vistaAlertas(); };
-  const lista = (s) => { try { return JSON.parse(s || '[]'); } catch { return []; } };
+
+  const huecos = h('div', { class: 'al-huecos', role: 'img', 'aria-label': `${yo.filtros.length} de ${yo.limite_filtros} alertas usadas` },
+    Array.from({ length: Math.min(yo.limite_filtros, 15) }, (_, i) => h('i', { class: i < yo.filtros.length ? 'lleno' : '' })));
+
+  vivo.append(
+    h('p', { class: 'al-eti' }, 'Así quedaría tu alerta'),
+    resumen,
+    h('p', { class: 'al-cuenta' }, total, h('span', {}, 'remates vigentes coinciden hoy')),
+    h('p', { class: 'al-semana' }, semana),
+    fotos,
+    h('label', { class: 'al-nombre' }, 'Nombre de la alerta', nombre),
+    estado,
+    h('button', { type: 'submit', class: 'al-guardar' }, campana('campana chica'), 'Activar alerta'));
 
   render(
-    h('h1', {}, 'Mis alertas'),
-    h('p', { class: 'sub' }, `${yo.email} · Plan ${yo.plan === 'pro' ? 'Pro' : 'gratis'} · ${yo.filtros.length} de ${yo.limite_filtros} alerta(s)`,
-      ' · ', h('a', { href: '#/', onclick: () => supabase.auth.signOut() }, 'Salir')),
-    yo.plan !== 'pro' ? mensaje('Con el plan gratis recibes un resumen cada lunes. Con Pro te llega cada mañana todo lo nuevo, y al instante lo que se cierra en menos de 3 días.') : null,
-    yo.filtros.length ? h('div', { class: 'lista', style: 'margin:14px 0' }, yo.filtros.map((x) => h('div', { class: 'tarjeta simple' },
-      h('div', { class: 'titulo' }, x.nombre),
-      h('div', { class: 'meta' }, [
-        lista(x.tipos).map((t) => TIPOS[t]).join(', ') || 'Todo tipo',
-        lista(x.departamentos).join(', ') || 'Todo el Perú',
-        x.precio_max ? `hasta ${soles(x.precio_max)}` : null, x.solo_rebajas ? 'solo rebajas' : null].filter(Boolean).join(' · ')),
-      h('button', { class: 'peligro', onclick: () => borrar(x.id) }, 'Borrar')))) : null,
-    h('h2', {}, 'Nueva alerta'),
-    yo.filtros.length >= yo.limite_filtros
-      ? h('div', { class: 'bloqueado' }, 'Llegaste al límite de tu plan. ', h('a', { href: '#/planes' }, 'Pasa a Pro para tener hasta 15 alertas.'))
-      : h('form', { class: 'form', onsubmit: crear },
-        h('label', {}, 'Nombre', f.nombre),
-        h('div', { class: 'fila' }, h('label', {}, 'Tipos (Ctrl o mantener para elegir varios)', f.tipos), h('label', {}, 'Departamentos', f.departamentos)),
-        h('label', {}, 'Distritos (opcional, separados por coma)', f.distritos),
-        h('div', { class: 'fila' }, h('label', {}, 'Precio mínimo (S/)', f.precio_min), h('label', {}, 'Precio máximo (S/)', f.precio_max)),
-        h('label', {}, 'Palabras clave (opcional)', f.palabras),
-        h('label', { style: 'display:flex;gap:8px;align-items:center' }, f.solo_rebajas, 'Avisarme solo cuando baje de precio (2ª o 3ª convocatoria)'),
-        estado, h('button', { type: 'submit' }, 'Guardar alerta')),
+    h('section', { class: 'al-hero' },
+      h('div', { class: 'al-hero-texto' },
+        h('p', { class: 'al-saludo' }, yo.nombre ? `Hola, ${yo.nombre.split(' ')[0]}` : yo.email),
+        h('h1', {}, 'Tus alertas de remates'),
+        h('p', {}, pro ? 'Cada mañana a las 7 te llega todo lo nuevo. Si algo se cierra en menos de 3 días, te avisamos al instante.'
+          : 'Con el plan gratis recibes un resumen cada lunes. Con Pro te llega todo cada mañana, y lo urgente al instante.'),
+        h('div', { class: 'al-plan' }, huecos,
+          h('span', {}, `${yo.filtros.length} de ${yo.limite_filtros} alerta${yo.limite_filtros > 1 ? 's' : ''} · Plan ${pro ? 'Pro' : 'gratis'}`),
+          pro ? null : h('a', { class: 'al-pro', href: '#/planes' }, 'Pasar a Pro'),
+          h('a', { class: 'al-salir', href: '#/', onclick: () => supabase.auth.signOut() }, 'Salir'))),
+      campana('campana grande')),
+
+    yo.filtros.length ? h('div', { class: 'al-lista' }, yo.filtros.map((x, i) => tarjetaAlerta(x, i, borrar))) : null,
+
+    lleno
+      ? h('div', { class: 'al-tope' }, h('b', {}, 'Ya usas todas tus alertas. '),
+        pro ? 'Borra una para crear otra.' : h('a', { href: '#/planes' }, 'Con Pro tienes hasta 15 y te llegan cada mañana.'))
+      : h('form', { class: 'al-armador', onsubmit: crear },
+        h('div', { class: 'al-pasos' },
+          h('h2', {}, yo.filtros.length ? 'Crea otra alerta' : 'Crea tu primera alerta'),
+          h('fieldset', { class: 'al-paso p1' }, h('legend', {}, h('i', {}, '1'), '¿Qué buscas?'), h('div', { class: 'al-tiles' }, tiles),
+            h('p', { class: 'al-nota' }, 'Si no eliges nada, te avisamos de todo tipo de bien.')),
+          h('fieldset', { class: 'al-paso p2' }, h('legend', {}, h('i', {}, '2'), '¿Dónde?'), h('div', { class: 'al-deps' }, deps),
+            h('label', {}, 'Distritos (opcional, separados por coma)', distritos)),
+          h('fieldset', { class: 'al-paso p3' }, h('legend', {}, h('i', {}, '3'), '¿Hasta cuánto?'), h('div', { class: 'al-pills' }, botonesPrecio),
+            h('div', { class: 'fila' }, h('label', {}, 'Precio mínimo (S/)', precio_min), h('label', {}, 'Precio máximo (S/)', precio_max))),
+          h('fieldset', { class: 'al-paso p4' }, h('legend', {}, h('i', {}, '4'), 'Afinar'),
+            h('label', {}, 'Palabras clave (opcional)', palabras),
+            h('label', { class: 'al-switch' }, rebajas, h('span', { class: 'al-riel', 'aria-hidden': 'true' }), 'Avisarme solo cuando baje de precio (2.ª o 3.ª convocatoria)')),
+          h('button', { type: 'button', class: 'al-barra-movil', onclick: () => vivo.scrollIntoView({ behavior: sinMovimiento ? 'auto' : 'smooth' }) },
+            totalMovil, ' remates coinciden', h('span', {}, 'Revisar y activar'))),
+        vivo),
   );
+  refrescar();
 }
 
 function vistaEntrar(error) {
@@ -413,18 +566,22 @@ function vistaEntrar(error) {
   const nombre = h('input', { placeholder: 'Opcional', autocomplete: 'name' });
   const estado = h('div', {}, error ? mensaje(error, true) : null);
   render(
-    h('h1', {}, 'Crea tus alertas'),
-    h('p', { class: 'sub' }, 'Te enviamos un enlace a tu correo para entrar. Sin contraseñas.'),
-    h('form', { class: 'form', onsubmit: async (e) => {
-      e.preventDefault();
-      const boton = e.target.querySelector('button'); boton.disabled = true;
-      const { error: err } = await supabase.auth.signInWithOtp({
-        email: email.value.trim(),
-        options: { emailRedirectTo: `${config.appUrl}/?entrar=1`, data: { nombre: nombre.value.trim() || null } },
-      });
-      boton.disabled = false;
-      estado.replaceChildren(err ? mensaje(err.message, true) : mensaje('Listo. Revisa tu correo y abre el enlace para entrar.'));
-    } }, h('label', {}, 'Correo', email), h('label', {}, 'Nombre', nombre), estado, h('button', { type: 'submit' }, 'Enviarme el enlace')),
+    h('section', { class: 'al-hero entrar' },
+      h('div', { class: 'al-hero-texto' },
+        h('h1', {}, 'Entérate primero de cada remate'),
+        h('p', {}, 'Dinos qué buscas y dónde. Te avisamos por correo cuando aparezca un remate o cuando baje de precio. Sin contraseñas: te mandamos un enlace para entrar.'),
+        h('form', { class: 'al-entrar', onsubmit: async (e) => {
+          e.preventDefault();
+          const boton = e.target.querySelector('button'); boton.disabled = true;
+          const { error: err } = await supabase.auth.signInWithOtp({
+            email: email.value.trim(),
+            options: { emailRedirectTo: `${config.appUrl}/?entrar=1`, data: { nombre: nombre.value.trim() || null } },
+          });
+          boton.disabled = false;
+          estado.replaceChildren(err ? mensaje(err.message, true) : mensaje('Listo. Revisa tu correo y abre el enlace para entrar.'));
+        } }, h('label', {}, 'Correo', email), h('label', {}, 'Nombre', nombre), estado,
+          h('button', { type: 'submit', class: 'al-guardar' }, campana('campana chica'), 'Enviarme el enlace'))),
+      campana('campana grande')),
   );
 }
 
